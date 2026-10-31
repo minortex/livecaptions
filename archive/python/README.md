@@ -3,8 +3,9 @@
 Qt 客户端的生产路径已经改成进程内 C++（`qt/asr_engine.cpp` 直接调 sherpa-onnx C API），
 这里的 Python 命令行实现与参考模型不再被应用使用，保留用于对照、基准和 NPU 研究。
 
-依赖：仓库根目录的 `pyproject.toml`（numpy、sherpa-onnx）。`uv sync` 建 `.venv`；
-脚本都从**项目根目录**运行，模型路径按 `models/` 解析。
+依赖：本目录的 `pyproject.toml`（numpy、sherpa-onnx）。
+`uv sync --project archive/python` 建 `archive/python/.venv`；脚本都从**项目根目录**运行，
+模型路径按 `models/` 解析。
 
 | 文件 | 作用 |
 |---|---|
@@ -17,17 +18,19 @@ Qt 客户端的生产路径已经改成进程内 C++（`qt/asr_engine.cpp` 直�
 
 ```bash
 # 实时麦克风（2 线程约 14 倍实时）
-uv run --with numpy --with sherpa-onnx python archive/python/live.py 300 --threads 2
+uv run --project archive/python --with numpy --with sherpa-onnx \
+    python archive/python/live.py 300 --threads 2
 
 # 文件
-uv run --with numpy --with sherpa-onnx python archive/python/ref_sherpa.py data/0.wav
+uv run --project archive/python --with numpy --with sherpa-onnx \
+    python archive/python/ref_sherpa.py data/0.wav
 
 # 流式复刻（含 fbank/LFR/CMVN/PE/CIF）
-uv run --with numpy --with kaldi-native-fbank --with onnxruntime \
+uv run --project archive/python --with numpy --with kaldi-native-fbank --with onnxruntime \
     python archive/python/stream_ref.py data/0.wav
 
 # 整段 encoder 的 numpy 参考
-uv run --with numpy python archive/python/np_ref.py data/ref0.npz
+uv run --project archive/python --with numpy python archive/python/np_ref.py data/ref0.npz
 ```
 
 ## CPU 实测（10.1 s 音频，Ryzen 7 8845HS）

@@ -13,11 +13,11 @@ ONNX Runtime（`third_party/sherpa-onnx/`，v2.0.1 预编译库）。运行时�
 
 ```bash
 ./scripts/fetch_sherpa_onnx.sh    # 首次构建：拉取 C API 预编译库（31 MiB，不入库）
-cmake -S qt -B qt/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build qt/build
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
 
-./qt/build/paraformer-caption                                  # 当前系统输出（默认）
-./qt/build/paraformer-caption --file data/0.wav --realtime      # 文件演示
+./build/paraformer-caption                                  # 当前系统输出（默认）
+./build/paraformer-caption --file data/0.wav --realtime      # 文件演示
 ```
 
 | 选项 | 作用 |
@@ -36,11 +36,11 @@ cmake --build qt/build
 无头验证：
 
 ```bash
-QT_QPA_PLATFORM=offscreen ./qt/build/paraformer-caption \
+QT_QPA_PLATFORM=offscreen ./build/paraformer-caption \
   --project . --file data/0.wav --realtime --run-seconds 7 --shot /tmp/shot.png
 
 # 不跑模型，直接预览文字（字号/行数/阴影/按钮位置）
-QT_QPA_PLATFORM=offscreen ./qt/build/paraformer-caption \
+QT_QPA_PLATFORM=offscreen ./build/paraformer-caption \
   --text "昨天是monday。today is零八二。" --font-size 44 --shot /tmp/preview.png
 ```
 
@@ -132,4 +132,4 @@ CPU（2 线程）10.1 s 音频解码 0.73 s，RTF 0.073（约 14 倍实时）；
 - [`archive/python/`](archive/python/README.md) — 旧 Python 命令行实现
   （`live.py` / `ref_sherpa.py` / `stream_ref.py` / `np_ref.py`）与 CPU RTF 基准。
 
-`.venv` + `pyproject.toml` 只为归档脚本准备（`uv sync`）；C++ 客户端不需要它们。
+Python 工具链归在 `archive/python/`（`uv sync --project archive/python`）；仓库根是纯 CMake 工程，C++ 构建不需要 Python 或 uv。

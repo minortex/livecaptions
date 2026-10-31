@@ -1,14 +1,14 @@
-cmake_minimum_required(VERSION 3.21)
-project(paraformer_caption LANGUAGES CXX)
+set(SHERPA_ONNX_DIR ${PROJECT_SOURCE_DIR}/third_party/sherpa-onnx)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT EXISTS ${SHERPA_ONNX_DIR}/lib/libsherpa-onnx-c-api.so)
+    message(FATAL_ERROR
+        "sherpa-onnx C API libraries are missing.\n"
+        "Run: ${PROJECT_SOURCE_DIR}/scripts/fetch_sherpa_onnx.sh")
+endif()
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick DBus)
-qt_standard_project_setup(REQUIRES 6.5)
-
-set(SHERPA_ONNX_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../third_party/sherpa-onnx)
+# Kirigami is used for theme colours/fonts; linking it also lets Qt know about
+# the QML plugins behind `import org.kde.kirigami`.
+find_package(KF6Kirigami QUIET)
 
 qt_add_executable(paraformer-caption main.cpp asr_engine.cpp)
 qt_add_qml_module(paraformer-caption
@@ -25,6 +25,10 @@ target_link_libraries(paraformer-caption PRIVATE
     Qt6::Quick Qt6::DBus
     ${SHERPA_ONNX_DIR}/lib/libsherpa-onnx-c-api.so
 )
+if(TARGET KF6::Kirigami)
+    target_link_libraries(paraformer-caption PRIVATE KF6::Kirigami)
+endif()
 set_target_properties(paraformer-caption PROPERTIES
     BUILD_RPATH ${SHERPA_ONNX_DIR}/lib
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}
 )
