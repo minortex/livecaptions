@@ -113,6 +113,16 @@ CPU（2 线程）10.1 s 音频解码 0.73 s，RTF 0.073（约 14 倍实时）；
 英文不是强项（`data/jfk.wav` 里 `my fellow` 会识别成 `h my god`），英文占比高时
 应换 Zipformer bilingual。
 
+### 模型对比（4 条样本，2 线程）
+
+| 模型 | 加载 | RTF | 表现 |
+|---|---|---|---|
+| Paraformer-opt（当前） | 2.1 s | 0.085–0.094 | 中英混说、数字更稳（`零八二`、`monday`） |
+| Zipformer bilingual int8 | 0.8 s | 0.048–0.049 | 快约 2×，但数字/英文大小写与空格更差 |
+| Zipformer bilingual beam4 | 0.8 s | 0.058–0.069 | 出现重复字（`昨天天`、`ALWAYS ALWAYS`） |
+
+结论：保留 Paraformer。Zipformer 只作为备选，模型放在 `models/zipformer/`（未入库，可删）。
+
 ## 归档
 
 - [`archive/npu/`](archive/npu/README.md) — XDNA1 NPU 移植实验（IRON 算子、图实现、
