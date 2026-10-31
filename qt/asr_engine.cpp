@@ -20,7 +20,20 @@ constexpr int kChunkBytes = kSampleRate / 10 * 2;  // 100 ms of s16 mono
 // Commit the grey tail once it grows past this, instead of letting it scroll
 // away while waiting for a pause.
 constexpr int kMaxPartialChars = 40;
+// A hypothesis must survive this many decode steps (~300 ms) before it is
+// shown, so the grey text stops flickering (Azure calls this a stable partial).
+constexpr int kStableUpdates = 3;
 using Clock = std::chrono::steady_clock;
+
+bool hasLateSentenceEnd(const QString &punct) {
+  const int n = punct.size();
+  for (int i = 0; i + 1 < n; ++i) {
+    const QChar c = punct.at(i);
+    if ((c == u'。' || c == u'！' || c == u'？' || c == u'…') && i >= n * 3 / 4)
+      return true;
+  }
+  return false;
+}
 
 quint16 le16(const QByteArray &d, qint64 p) {
   return quint16(quint8(d[p])) | (quint16(quint8(d[p + 1])) << 8);
@@ -196,7 +209,11 @@ void AsrEngine::startCapture() {
   if (running_) return;
   stream_ = SherpaOnnxCreateOnlineStream(recognizer_);
   audioS_ = decodeS_ = 0;
-  lastPartial_.clear();
+  lastRaw_.clear();
+  shownPartial_.clear();
+  stableCount_ = 0;
+  punctCacheText_.clear();
+  punctCacheResult_.clear();
   lastFinal_.clear();
   parecBuf_.clear();
   wavPcm_.clear();
@@ -288,19 +305,53 @@ void AsrEngine::decodeChunk(const QByteArray &pcm) {
   const QString text = r ? QString::fromUtf8(r->text) : QString();
   if (r) SherpaOnnxDestroyOnlineRecognizerResult(r);
 
-  if (!text.isEmpty() && text != lastPartial_) {
-    lastPartial_ = text;
-    // Punctuate the in-progress text too, not only the finalized sentence.
-    emit partial(punctuate(text));
+  // Follow how long the hypothesis has been unchanged.
+  if (!text.isEmpty() && text == lastRaw_) {
+    ++stableCount_;
+  } else {
+    lastRaw_ = text;
+    stableCount_ = text.isEmpty() ? 0 : 1;
   }
-  if (SherpaOnnxOnlineStreamIsEndpoint(recognizer_, stream_) ||
-      text.size() >= kMaxPartialChars) {
+
+  // Punctuation is only recomputed when the hypothesis changes (same trick as
+  // Google Live Caption's tail cache), and only stable text is displayed.
+  bool havePunct = false;
+  QString punctText;
+  const auto punct = [&]() -> const QString & {
+    if (!havePunct) {
+      if (text == punctCacheText_) {
+        punctText = punctCacheResult_;
+      } else {
+        punctText = punctuate(text);
+        punctCacheText_ = text;
+        punctCacheResult_ = punctText;
+      }
+      havePunct = true;
+    }
+    return punctText;
+  };
+
+  if (!text.isEmpty() && stableCount_ >= kStableUpdates && text != shownPartial_) {
+    shownPartial_ = text;
+    emit partial(punct());
+  }
+
+  const bool endpoint = SherpaOnnxOnlineStreamIsEndpoint(recognizer_, stream_) != 0;
+  // Semantic segmentation: a sentence end near the tail of a stable segment
+  // finalizes now instead of waiting for silence (Azure "Semantic" strategy).
+  const bool semantic = !endpoint && stableCount_ >= kStableUpdates &&
+                        text.size() >= 16 && hasLateSentenceEnd(punct());
+  if (endpoint || semantic || text.size() >= kMaxPartialChars) {
     if (!text.isEmpty()) {
       lastFinal_ = text;
-      emit finalText(punctuate(text));
+      emit finalText(punct());
     }
     SherpaOnnxOnlineStreamReset(recognizer_, stream_);
-    lastPartial_.clear();
+    lastRaw_.clear();
+    shownPartial_.clear();
+    stableCount_ = 0;
+    punctCacheText_.clear();
+    punctCacheResult_.clear();
   }
 }
 

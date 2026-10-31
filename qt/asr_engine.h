@@ -78,6 +78,10 @@ class AsrEngine : public QObject {
   bool running_ = false;
   double audioS_ = 0;
   double decodeS_ = 0;
-  QString lastPartial_;
+  QString lastRaw_;
+  QString shownPartial_;
+  int stableCount_ = 0;
+  QString punctCacheText_;
+  QString punctCacheResult_;
   QString lastFinal_;
 };
