@@ -76,6 +76,22 @@ QT_QPA_PLATFORM=offscreen ./build/paraformer-caption \
 - 语义断句：稳定文本里标点模型预测到靠近句尾的句末标点时提前定稿
   （对应 Azure 的 Semantic segmentation），不再只等静音或 40 字。
 
+## 打包（Arch）
+
+```bash
+cd package && makepkg -f        # 产物进 $PKGDEST（默认 ~/.cache/makepkg/packages）
+```
+
+`package/PKGBUILD` 直接编译当前工作树（未提交的改动也算），只从上游下 31 MiB 的
+sherpa-onnx 预编译库；通过 `-DSHERPA_ONNX_DIR` 指向 `$srcdir` 里的 staging 目录，
+所以不会往仓库里塞 `.so`。安装后：
+
+- `/usr/bin/paraformer-caption`：二进制本身（RUNPATH 指向 `/usr/lib/paraformer-caption`）；
+- `/usr/lib/paraformer-caption/`：两个 sherpa 库（另外运行时只有 `parec`/`pactl`）；
+- 模型不进包（1.6 GiB）。没传 `--project` 且当前目录没有 `models/` 时，程序用
+  `$XDG_DATA_HOME/paraformer-caption`（默认 `~/.local/share/paraformer-caption`），
+  并在提示里把它建好；`/usr/share` 属于包管理器，不放用户数据。
+
 ## 启动时间
 
 启动成本几乎全在 ONNX Runtime 建 session：encoder 2.4 s、decoder 0.4 s、标点 0.2 s。
@@ -95,7 +111,7 @@ uv run --with onnxruntime python scripts/make_optimized_models.py   # 换 CPU �
 | 文件 | 大小 | 用途 |
 |---|---|---|
 | `models/encoder.opt.onnx` / `decoder.opt.onnx` | 606 / 218 MiB | 客户端实际加载（ORT 预优化） |
-| `models/encoder.onnx` / `decoder.onnx` | 607 / 218 MiB | 原始模型，预优化图的来源 |
+| `models/encoder.onnx` / `decoder.onnx` | 607 / 218 MiB | 原始模型，预优化图的来源；没有 `.opt` 时直接加载这两个 |
 | `models/tokens.txt` | 74 KiB | token 词表 |
 | `models/punct/model.int8.onnx` | 73 MiB | 中英标点（ct-transformer int8） |
 
@@ -105,6 +121,34 @@ uv run --with onnxruntime python scripts/make_optimized_models.py   # 换 CPU �
   （`sherpa-onnx-streaming-paraformer-bilingual-zh-en.tar.bz2`）
 - 标点模型：https://github.com/k2-fsa/sherpa-onnx/releases/tag/punctuation-models
   （`sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2`）
+
+项目目录按 `--project` → 当前目录 → `../` → `$XDG_DATA_HOME/paraformer-caption`
+（`~/.local/share/paraformer-caption`）的顺序确定。缺模型时窗口下方浮出带下载链接的
+提示条（终端启动时同样打到 stderr），并把 `models/`、`models/punct/` 建好，把手里的
+文件按上表放进去后重启即可：识别包里的 `encoder.onnx` / `decoder.onnx` /
+`tokens.txt` 直接放到 `models/`，标点包里的 `model.int8.onnx` 放到 `models/punct/`。
+`.opt` 只是启动优化，没有也能跑。
+
+### 更新 / 更换模型
+
+模型是纯数据，换版本就是换文件，但有三件事必须一起做：
+
+1. 覆盖 `models/` 里的 `encoder.onnx`、`decoder.onnx`、`tokens.txt`；标点换
+   `models/punct/model.int8.onnx`。
+2. **删掉旧的 `models/*.opt.onnx`**。预优化图是按旧权重和本机 CPU 烘出来的，留着会被
+   优先加载；不放心的直接 `rm models/*.opt.onnx`。
+3. 想保住启动速度就在新权重上重新生成（换 CPU 也要重跑）：
+
+   ```bash
+   uv run --with onnxruntime python scripts/make_optimized_models.py
+   ```
+
+程序只在启动时读一次权重，`停止`/`开始` 不会重新加载——换完文件必须重启进程。改动哪份
+`models/` 取决于项目路径的解析顺序，`-p DIR` 最不容易搞错。
+
+换模型**架构**（比如 Zipformer）不能只换文件：`qt/asr_engine.cpp` 里
+`cfg.model_config.paraformer.*` 和 `cfg.decoding_method` 要跟着改；标点路径固定是
+`models/punct/model.int8.onnx`。
 
 ## 性能与模型特点
 

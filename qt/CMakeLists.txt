@@ -1,4 +1,5 @@
-set(SHERPA_ONNX_DIR ${PROJECT_SOURCE_DIR}/third_party/sherpa-onnx)
+set(SHERPA_ONNX_DIR ${PROJECT_SOURCE_DIR}/third_party/sherpa-onnx CACHE PATH
+    "sherpa-onnx root holding include/ and lib/ (override when packaging)")
 
 if(NOT EXISTS ${SHERPA_ONNX_DIR}/lib/libsherpa-onnx-c-api.so)
     message(FATAL_ERROR

@@ -11,6 +11,7 @@ Window {
     // Never smaller than one whole caption line.
     minimumHeight: root.chromeHeight + root.lineHeight + 1
                    + (root.menuOpen ? root.menuExtra : 0)
+                   + (root.hintOpen ? root.hintExtra : 0)
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
@@ -66,6 +67,33 @@ Window {
         }
     }
 
+    // Missing models: the download prompt below the bar grows the window the
+    // same way, so the caption never reflows.
+    property bool hintOpen: false
+    readonly property real hintExtra: hintBar.implicitHeight + 8
+    // Height already added for the prompt; the wrapped text can need more once
+    // it knows its width, so the window follows hintExtra instead of a snapshot.
+    property real hintApplied: 0
+    onHintExtraChanged: applyHint()
+    function applyHint() {
+        if (!hintOpen) return
+        const delta = hintExtra - hintApplied
+        if (delta === 0) return
+        hintApplied = hintExtra
+        height = Math.max(minimumHeight, height + delta)
+    }
+    function setHint(open) {
+        if (open === hintOpen) return
+        if (open) {
+            hintOpen = true
+            applyHint()
+        } else {
+            hintOpen = false
+            height = Math.max(minimumHeight, height - hintApplied)
+            hintApplied = 0
+        }
+    }
+
     Text {
         id: lineProbe
         visible: false
@@ -90,6 +118,11 @@ Window {
         value: root.dimCss
     }
 
+    Connections {
+        target: backend
+        function onNeedsModelsChanged() { root.setHint(backend.needsModels) }
+    }
+
     // Soft offset behind the panel; keeps the edge readable on video without
     // asking the compositor for a shadow.
     Rectangle {
@@ -110,6 +143,7 @@ Window {
         anchors.rightMargin: 10
         anchors.topMargin: 10
         height: root.height - 20 - (root.menuOpen ? root.menuExtra : 0)
+                - (root.hintOpen ? root.hintExtra : 0)
         radius: 5
         color: Qt.rgba(Kirigami.Theme.backgroundColor.r,
                        Kirigami.Theme.backgroundColor.g,
@@ -292,6 +326,58 @@ Window {
                 Button {
                     text: backend.running ? qsTr("停止") : qsTr("开始")
                     onClicked: backend.running ? backend.stop() : backend.start()
+                }
+            }
+        }
+
+        // Download prompt for a fresh install without models. Real buttons
+        // rather than rich-text links: links inside Text are fiddly to hit in a
+        // frameless, drag-anywhere window.
+        Rectangle {
+            id: hintBar
+            anchors.left: parent.left
+            anchors.right: parent.right
+            // menuBar keeps its height while hidden, so anchor to the panel
+            // unless the bar is actually showing.
+            anchors.top: root.menuOpen ? menuBar.bottom : panel.bottom
+            anchors.leftMargin: Kirigami.Units.largeSpacing
+            anchors.rightMargin: root.actionInset
+            anchors.topMargin: 4
+            implicitHeight: hintRow.implicitHeight + 2 * Kirigami.Units.smallSpacing
+            radius: 5
+            color: Kirigami.Theme.backgroundColor
+            border.width: 1
+            border.color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.12)
+            visible: root.hintOpen
+            z: 1
+
+            RowLayout {
+                id: hintRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: Kirigami.Units.smallSpacing
+                spacing: Kirigami.Units.smallSpacing
+
+                Text {
+                    id: hintText
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: root.fg
+                    font.pixelSize: Math.round(Kirigami.Units.gridUnit * 0.65)
+                    text: backend.modelsHint
+                }
+                Button {
+                    text: qsTr("识别模型")
+                    font.pixelSize: hintText.font.pixelSize
+                    onClicked: Qt.openUrlExternally(backend.asrModelUrl)
+                }
+                Button {
+                    text: qsTr("标点模型")
+                    font.pixelSize: hintText.font.pixelSize
+                    onClicked: Qt.openUrlExternally(backend.punctuationModelUrl)
                 }
             }
         }

@@ -77,15 +77,24 @@ void AsrEngine::close() {
 
 bool AsrEngine::loadModels() {
   const QString models = project_ + "/models/";
-  const QString enc = models + "encoder.opt.onnx";
-  const QString dec = models + "decoder.opt.onnx";
+  // ORT-optimised graphs start faster; the plain ones from the release archive
+  // work as-is, so a fresh download needs no extra step.
+  const auto pick = [&models](const char *name) {
+    const QString opt = models + name + ".opt.onnx";
+    return QFileInfo::exists(opt) ? opt : models + name + ".onnx";
+  };
+  const QString enc = pick("encoder");
+  const QString dec = pick("decoder");
   const QString tokens = models + "tokens.txt";
   const QString punct = models + "punct/model.int8.onnx";
-  for (const auto &path : {enc, dec, tokens, punct}) {
-    if (!QFileInfo::exists(path)) {
-      emit failed(tr("找不到 %1").arg(path));
-      return false;
-    }
+  QStringList missing;
+  for (const auto &path : {enc, dec, tokens, punct})
+    if (!QFileInfo::exists(path)) missing << path;
+  if (!missing.isEmpty()) {
+    // Ready for the download: unzip straight into the printed directory.
+    QDir().mkpath(models + "punct");
+    emit modelsMissing(project_, missing);
+    return false;
   }
 
   SherpaOnnxOnlineRecognizerConfig cfg;

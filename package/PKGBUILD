@@ -1,0 +1,64 @@
+# Maintainer: minortex
+texsd.tt29@outlook.com
+# Local-only package: it compiles the checkout this directory sits in. Models
+# are not shipped (~1.6 GiB); the app prompts with download links at runtime.
+# There is no upstream URL — the sources are the working tree, the prebuilt
+# sherpa-onnx C API archive and the two files next to this PKGBUILD.
+
+pkgname=paraformer-caption
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Streaming zh-en Paraformer caption overlay (in-process sherpa-onnx)'
+arch=('x86_64')
+# The packaged sherpa-onnx / ONNX Runtime binaries are Apache-2.0; the repo
+# itself has no license file, so the app code adds no separate grant.
+license=('Apache-2.0')
+depends=('qt6-base' 'qt6-declarative' 'kirigami' 'qqc2-desktop-style' 'libpulse')
+makedepends=('cmake' 'ninja' 'patchelf')
+
+_sherpa=sherpa-onnx-v2.0.1-linux-x64-shared-lib
+_src="$startdir/.."
+
+# source= carries the prebuilt C API archive (sherpa-onnx ships lib/ without
+# headers) and the desktop entry.
+source=(
+  "$_sherpa.tar.bz2::https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/$_sherpa.tar.bz2"
+  "$pkgname.desktop"
+)
+sha256sums=(
+  '532c45bbd41036d83cd70606797529aa8086c2053395a58967736c727625b120'
+  '4627042601a0aa7ced8d56b8edc4003ce7255b0e79094386cef8892720bcaba5'
+)
+
+prepare() {
+  local stage="$srcdir/sherpa-onnx"
+  install -d "$stage/include" "$stage/lib"
+  install -m644 "$_src/third_party/sherpa-onnx/include/c-api.h" "$stage/include/"
+  install -m755 "$srcdir/$_sherpa/lib/libsherpa-onnx-c-api.so" \
+    "$srcdir/$_sherpa/lib/libonnxruntime.so" "$stage/lib/"
+}
+
+build() {
+  cmake -S "$_src" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DSHERPA_ONNX_DIR="$srcdir/sherpa-onnx"
+  cmake --build build
+}
+
+package() {
+  local libdir="$pkgdir/usr/lib/$pkgname"
+  local stage="$srcdir/sherpa-onnx"
+
+  install -Dm755 build/paraformer-caption "$pkgdir/usr/bin/$pkgname"
+  # The binary carries a build-time rpath into the source tree; repoint it at
+  # the private library directory.
+  patchelf --set-rpath "/usr/lib/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  install -d "$libdir"
+  install -m755 "$stage/lib/libsherpa-onnx-c-api.so" "$stage/lib/libonnxruntime.so" \
+    "$libdir/"
+
+  install -Dm644 "$srcdir/$pkgname.desktop" \
+    "$pkgdir/usr/share/applications/$pkgname.desktop"
+  install -Dm644 "$_src/third_party/sherpa-onnx/LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/sherpa-onnx.LICENSE"
+}

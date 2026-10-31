@@ -19,6 +19,7 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QStringList>
+#include <QTextStream>
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
@@ -52,6 +53,10 @@ class CaptionBackend : public QObject {
   Q_PROPERTY(QString source READ source NOTIFY sourceChanged)
   Q_PROPERTY(QString partialColor READ partialColor WRITE setPartialColor)
   Q_PROPERTY(bool pinned READ pinned NOTIFY pinnedChanged)
+  Q_PROPERTY(bool needsModels READ needsModels NOTIFY needsModelsChanged)
+  Q_PROPERTY(QString modelsHint READ modelsHint NOTIFY modelsHintChanged)
+  Q_PROPERTY(QString asrModelUrl READ asrModelUrl CONSTANT)
+  Q_PROPERTY(QString punctuationModelUrl READ punctuationModelUrl CONSTANT)
 
  public:
   explicit CaptionBackend(QObject *parent = nullptr) : QObject(parent) {}
@@ -107,9 +112,36 @@ class CaptionBackend : public QObject {
     connect(engine_, &AsrEngine::failed, this, [this](const QString &message) {
       setStatus(tr("错误：%1").arg(message));
     });
+    connect(engine_, &AsrEngine::modelsMissing, this,
+            [this](const QString &project, const QStringList &missing) {
+      needsModels_ = true;
+      // Every missing file at once, named relative to the models directory.
+      const QString prefix = project + QStringLiteral("/models/");
+      QStringList names;
+      for (const auto &path : missing) names << path.mid(prefix.size());
+      modelsHint_ = tr("缺少 %1 —— 把模型放进 %2/models/ 后重启")
+                        .arg(names.join(QStringLiteral("、")), project);
+      emit modelsHintChanged();
+      emit needsModelsChanged();
+      setStatus(tr("缺少模型"));
+      // The default Qt message handler writes nothing here; print the CLI hint
+      // directly so a terminal launch explains itself.
+      QTextStream(stderr) << tr("缺少模型：%1\n"
+                                "把模型放进 %2/models/\n"
+                                "  识别模型 %3 → encoder.onnx decoder.onnx tokens.txt\n"
+                                "  标点模型 %4 → punct/model.int8.onnx\n")
+                                 .arg(missing.join(QStringLiteral("\n  ")), project,
+                                      kAsrModelUrl, kPunctuationModelUrl)
+                          << Qt::endl;
+    });
     setStatus(tr("正在加载模型…"));
     engine_->launch();
   }
+
+  bool needsModels() const { return needsModels_; }
+  QString modelsHint() const { return modelsHint_; }
+  QString asrModelUrl() const { return QString::fromLatin1(kAsrModelUrl); }
+  QString punctuationModelUrl() const { return QString::fromLatin1(kPunctuationModelUrl); }
 
   // Render text without loading the model, for layout checks.
   void preview(const QString &text) {
@@ -223,6 +255,8 @@ class CaptionBackend : public QObject {
   void sourcesChanged();
   void sourceChanged();
   void pinnedChanged();
+  void needsModelsChanged();
+  void modelsHintChanged();
 
  private:
   void setStatus(const QString &s) {
@@ -237,6 +271,8 @@ class CaptionBackend : public QObject {
   bool realtime_ = false;
   bool running_ = false;
   bool pinned_ = false;
+  bool needsModels_ = false;
+  QString modelsHint_;
   int pinSeq_ = 0;
   QStringList pinFiles_;
   QVariantList sources_;
@@ -271,7 +307,9 @@ int main(int argc, char **argv) {
                   ? cwd.absolutePath()
                   : QFileInfo(cwd.filePath("../models/tokens.txt")).exists()
                         ? QFileInfo(cwd.filePath("..")).absoluteFilePath()
-                        : cwd.absolutePath();
+                        // Installed builds keep models in the user's data dir;
+                        // /usr/share belongs to the package manager.
+                        : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
   }
 
   CaptionBackend backend;

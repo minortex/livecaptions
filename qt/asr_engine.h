@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 
 #include <atomic>
@@ -14,6 +15,15 @@ struct SherpaOnnxOnlineRecognizer;
 struct SherpaOnnxOnlineStream;
 class QFile;
 class QProcess;
+
+// Where the two model archives come from; shared with the "missing models"
+// prompt in main.cpp.
+inline constexpr auto kAsrModelUrl =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+    "sherpa-onnx-streaming-paraformer-bilingual-zh-en.tar.bz2";
+inline constexpr auto kPunctuationModelUrl =
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/punctuation-models/"
+    "sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2";
 
 // In-process sherpa-onnx streaming Paraformer. Owns the recognizer, the
 // microphone/system-output capture and the punctuation model; results are
@@ -40,6 +50,9 @@ class AsrEngine : public QObject {
   void finalText(const QString &text);
   void stats(double audio, double decode, double rtf);
   void failed(const QString &message);
+  // Emitted instead of failed() when model files are absent: the UI turns it
+  // into a download prompt.
+  void modelsMissing(const QString &project, const QStringList &paths);
 
  private:
   void run();

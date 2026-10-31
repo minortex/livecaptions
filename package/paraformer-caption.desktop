@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Paraformer 实时字幕
+Comment=流式中英混说实时字幕叠加层
+Exec=paraformer-caption
+Icon=audio-input-microphone
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=caption;subtitle;asr;speech;paraformer;

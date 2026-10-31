@@ -5,3 +5,21 @@ __pycache__/
 build/
 third_party/sherpa-onnx/lib/
 archive/npu/.pylibs/
+
+# makepkg 产物
+package/src/
+package/pkg/
+package/*.tar.*
+package/*.log
+
+# 散落在源码树里的 CMake / Qt 产物
+CMakeCache.txt
+CMakeFiles/
+compile_commands.json
+.ninja_deps
+.ninja_log
+.qt/
+.rcc/
+*.qmlc
+*.jsc
+*.autosave
