@@ -6,7 +6,7 @@ import org.kde.kirigami as Kirigami
 Window {
     id: root
     width: 960
-    height: 140
+    height: 115
     minimumWidth: 640
     // Never smaller than one whole caption line.
     minimumHeight: root.chromeHeight + root.lineHeight + 1
@@ -45,6 +45,12 @@ Window {
     onFontSizeChanged: Qt.callLater(function() {
         const minH = root.chromeHeight + root.lineHeight + 1
         if (root.height < minH) root.height = minH
+    })
+
+    // Default window: exactly two caption lines for the initial font.
+    Component.onCompleted: Qt.callLater(function() {
+        if (root.lineHeight > 0)
+            root.height = root.chromeHeight + 2 * root.lineHeight
     })
 
     // Opening the bar grows the window downwards; the panel itself keeps its
