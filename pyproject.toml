@@ -1,0 +1,6 @@
+[project]
+name = "paraformer-xdna"
+version = "0.2.0"
+description = "Streaming Paraformer captions on AMD XDNA1 / CPU via sherpa-onnx"
+requires-python = ">=3.10"
+dependencies = ["numpy", "sherpa-onnx"]

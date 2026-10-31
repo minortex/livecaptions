@@ -1,0 +1,123 @@
+# Streaming Paraformer 实时字幕（CPU / Qt6）
+
+流式中英混说 Paraformer 字幕客户端。模型取
+`sherpa-onnx-streaming-paraformer-bilingual-zh-en`（Apache-2.0，源自 ModelScope
+`damo/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8404-online`）。
+
+识别在**进程内 C++** 完成：`qt/asr_engine.cpp` 直接调 sherpa-onnx C API +
+ONNX Runtime（`third_party/sherpa-onnx/`，v2.0.1 预编译库）。运行时不启动 Python、
+不走 IPC、不依赖 `.venv`。采集用 `parec` 子进程，标点用 sherpa-onnx 的
+`OfflinePunctuation`。
+
+## 构建与运行
+
+```bash
+./scripts/fetch_sherpa_onnx.sh    # 首次构建：拉取 C API 预编译库（31 MiB，不入库）
+cmake -S qt -B qt/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build qt/build
+
+./qt/build/paraformer-caption                                  # 当前系统输出（默认）
+./qt/build/paraformer-caption --file data/0.wav --realtime      # 文件演示
+```
+
+| 选项 | 作用 |
+|---|---|
+| `--project DIR` | 项目根目录（默认自动向上找 `models/tokens.txt`） |
+| `--file WAV` | 不采集设备，改喂 16 kHz 单声道 wav |
+| `--realtime` | 文件按实时速度喂入，便于观察增量效果 |
+| `--source ID` | 启动时选中某个 PipeWire 源（id 见下拉列表） |
+| `--alpha A` | 面板初始不透明度，0–1.0，默认 0.86 |
+| `--font-size N` | 初始字号（px），14–64，默认 20 |
+| `--text STR` | 不加载模型，直接把文字填进窗口做布局/截图测试（`\n` 会转成换行） |
+| `--threads N` | onnxruntime 线程数，默认 2 |
+| `--shot PNG` | 无头截图后退出（CI/验证用） |
+| `--run-seconds N` | N 秒后停止采集 |
+
+无头验证：
+
+```bash
+QT_QPA_PLATFORM=offscreen ./qt/build/paraformer-caption \
+  --project . --file data/0.wav --realtime --run-seconds 7 --shot /tmp/shot.png
+
+# 不跑模型，直接预览文字（字号/行数/阴影/按钮位置）
+QT_QPA_PLATFORM=offscreen ./qt/build/paraformer-caption \
+  --text "昨天是monday。today is零八二。" --font-size 44 --shot /tmp/preview.png
+```
+
+## Qt 客户端（QML overlay）
+
+参考 Windows 实时字幕：**一条文本流**，已定稿的深色、正在识别的灰色尾巴直接拼在后面，
+定稿时原地变深、新文字继续追加；没有独立的“大字区/列表”两块。
+
+- QML（`qt/Main.qml`）+ Qt6 Quick，无边框置顶，浅色半透明面板（不是黑底）。
+- 控件用 KDE Breeze 风格（`qt/qtquickcontrols2.conf` → `org.kde.desktop`）；
+  配色、字体、间距取自 Kirigami 主题，跟随桌面明暗配色。
+- 整个窗口任意位置按住即可拖动；四条边和四角可拉伸缩放（`startSystemResize`，交给
+  KWin 处理，最小宽度 640）。字号滑杆 14–64 px。
+- 文本区高度按整行取整（多余像素留白），滚动位置也对齐整行，不会出现半行字；
+  最小高度保证至少显示一整行（默认窗口高 140 px，约两行）。
+- 不透明度滑杆只调面板背景（0–1.0），文字与控制条保持不透明；alpha 0 时只剩带阴影的文字。
+- 文字带一圈对比色描边（深色主题用黑、浅色主题用白），压在视频上也清楚；
+  右侧给右上角按钮留出空档，满行文字不会钻到按钮下面。
+- 底栏不占布局：右下角一个齿轮按钮，点击后窗口向下加高，控制面板出现在**框体下方**
+  （音源、字号、不透明度、开始/停止、状态），关闭后窗口恢复原高度，文字始终不重排。
+  右上角是锁定、置顶与关闭。
+- 锁定按钮：锁定后悬停只出现不透明的锁定按钮，菜单不弹出；解锁后恢复完整菜单。
+- 调大字号时若窗口高度不足，会自动抬到“至少一整行”的最小高度，旧文字不会被挤没。
+- 「置顶」通过 KWin 脚本接口（`org.kde.KWin /Scripting`）设置 `keepAbove`——Wayland
+  没有 keep-above 协议，所以直接请求 KWin；脚本执行后卸载删除。启动时默认置顶。
+- 音源下拉分为「系统输出 · …」和「麦克风 · …」，默认选 `pactl get-default-sink`
+  对应的系统输出（带「（当前）」），切换立即重开采集。
+- 模型只加载一次：停止/再开始只重建采集流，权重始终驻留内存。
+- 定稿句补标点，每句 3–8 ms；停止或音频读完时补 600 ms 静音冲刷尾字，最后一句不丢。
+- 灰色未定稿文本不会无限变长：停顿 0.6 s 或累计 40 字就强制定稿，不再滚到看不见。
+- 未定稿的灰色文本也实时补标点（每次增量 3–8 ms），不用等到定稿才出现标点；
+  随着后续文字变长，尾部标点会按模型判断更新。
+
+## 启动时间
+
+启动成本几乎全在 ONNX Runtime 建 session：encoder 2.4 s、decoder 0.4 s、标点 0.2 s。
+仓库带 ORT 预优化图（`models/{encoder,decoder}.opt.onnx`，`scripts/make_optimized_models.py`
+生成），跳过每次启动的图优化：
+
+```bash
+uv run --with onnxruntime python scripts/make_optimized_models.py   # 换 CPU 后重跑
+```
+
+实测到就绪：进程内 C++ `2.3–2.5 s`，等价 Python 服务 `2.3–2.6 s`——差别只在是否起
+解释器（<0.05 s），session 初始化占绝大部分。int8 动态量化能到 1.5 s，但实测会掉字
+（`这这是…`、`后后它它`），不采用。
+
+## 模型文件
+
+| 文件 | 大小 | 用途 |
+|---|---|---|
+| `models/encoder.opt.onnx` / `decoder.opt.onnx` | 606 / 218 MiB | 客户端实际加载（ORT 预优化） |
+| `models/encoder.onnx` / `decoder.onnx` | 607 / 218 MiB | 原始模型，预优化图的来源 |
+| `models/tokens.txt` | 74 KiB | token 词表 |
+| `models/punct/model.int8.onnx` | 73 MiB | 中英标点（ct-transformer int8） |
+
+`models/` 不在版本控制里，需要自行下载：
+
+- 识别模型：https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+  （`sherpa-onnx-streaming-paraformer-bilingual-zh-en.tar.bz2`）
+- 标点模型：https://github.com/k2-fsa/sherpa-onnx/releases/tag/punctuation-models
+  （`sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2`）
+
+## 性能与模型特点
+
+CPU（2 线程）10.1 s 音频解码 0.73 s，RTF 0.073（约 14 倍实时）；4 线程只快 30%，
+却因 ORT 线程池自旋吃到 ~6 核。
+
+模型没有 Conv2d 前端，也没有 encoder cache；50 层 SANM 在固定 18 帧窗口上整段重算。
+英文不是强项（`data/jfk.wav` 里 `my fellow` 会识别成 `h my god`），英文占比高时
+应换 Zipformer bilingual。
+
+## 归档
+
+- [`archive/npu/`](archive/npu/README.md) — XDNA1 NPU 移植实验（IRON 算子、图实现、
+  窗口扫描、权重与容器脚本）。结论：NPU1 600 ms 窗口 RTF≈1.5，不实时，仅作参考。
+- [`archive/python/`](archive/python/README.md) — 旧 Python 命令行实现
+  （`live.py` / `ref_sherpa.py` / `stream_ref.py` / `np_ref.py`）与 CPU RTF 基准。
+
+`.venv` + `pyproject.toml` 只为归档脚本准备（`uv sync`）；C++ 客户端不需要它们。

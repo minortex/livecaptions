@@ -1,0 +1,7 @@
+models/
+data/
+__pycache__/
+.venv/
+qt/build/
+third_party/sherpa-onnx/lib/
+archive/npu/.pylibs/
