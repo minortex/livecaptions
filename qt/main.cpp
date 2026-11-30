@@ -3,7 +3,7 @@
 // restarts the capture. Text is one flow: finalized text stays, the
 // in-progress tail follows in a lighter colour.
 //
-//   paraformer-caption [--project DIR] [--file WAV] [--source NAME]
+//   livecaption [--project DIR] [--file WAV] [--source NAME]
 //                      [--threads N] [--realtime] [--run-seconds S] [--shot PNG]
 
 #include <QCommandLineParser>
@@ -29,7 +29,7 @@
 
 namespace {
 // Kept in sync with the QML window title; KWin scripts match on it.
-constexpr auto kCaption = "X-ASR 实时字幕";
+constexpr auto kCaption = "实时字幕";
 
 bool endsWord(const QString &s, bool left) {
   if (s.isEmpty()) return false;
@@ -204,7 +204,7 @@ class CaptionBackend : public QObject {
     if (on == pinned_) return;
     const QString path =
         QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-            .filePath(QStringLiteral("paraformer-keepabove-%1-%2.js")
+            .filePath(QStringLiteral("livecaption-keepabove-%1-%2.js")
                           .arg(QCoreApplication::applicationPid())
                           .arg(++pinSeq_));
     QFile script(path);
@@ -286,10 +286,10 @@ class CaptionBackend : public QObject {
 
 int main(int argc, char **argv) {
   QGuiApplication app(argc, argv);
-  QCoreApplication::setApplicationName("paraformer-caption");
+  QCoreApplication::setApplicationName("livecaption");
 
   QCommandLineParser parser;
-  parser.setApplicationDescription("X-ASR streaming caption overlay");
+  parser.setApplicationDescription("实时字幕 (X-ASR streaming caption overlay)");
   parser.addHelpOption();
   QCommandLineOption projectOpt({"p", "project"}, "project root", "dir");
   QCommandLineOption fileOpt({"f", "file"}, "feed a wav instead of a capture device", "wav");

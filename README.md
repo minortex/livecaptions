@@ -1,4 +1,4 @@
-# Streaming 实时字幕（X-ASR / CPU / Qt6）
+# 实时字幕（livecaption，X-ASR / CPU / Qt6）
 
 流式中英混说实时字幕客户端。模型取 sherpa-onnx 官方发布的
 `sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05`
@@ -16,8 +16,8 @@ ONNX Runtime（`third_party/sherpa-onnx/`，v2.0.1 预编译库）。运行时�
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 
-./build/paraformer-caption                                  # 当前系统输出（默认）
-./build/paraformer-caption --file data/0.wav --realtime      # 文件演示
+./build/livecaption                                  # 当前系统输出（默认）
+./build/livecaption --file data/0.wav --realtime      # 文件演示
 ```
 
 | 选项 | 作用 |
@@ -36,11 +36,11 @@ cmake --build build
 无头验证：
 
 ```bash
-QT_QPA_PLATFORM=offscreen ./build/paraformer-caption \
+QT_QPA_PLATFORM=offscreen ./build/livecaption \
   --project . --file data/0.wav --realtime --run-seconds 7 --shot /tmp/shot.png
 
 # 不跑模型，直接预览文字（字号/行数/阴影/按钮位置）
-QT_QPA_PLATFORM=offscreen ./build/paraformer-caption \
+QT_QPA_PLATFORM=offscreen ./build/livecaption \
   --text "昨天是monday。today is零八二。" --font-size 44 --shot /tmp/preview.png
 ```
 
@@ -88,10 +88,10 @@ cd package && makepkg -f        # 产物进 $PKGDEST（默认 ~/.cache/makepkg/p
 sherpa-onnx 预编译库；通过 `-DSHERPA_ONNX_DIR` 指向 `$srcdir` 里的 staging 目录，
 所以不会往仓库里塞 `.so`。安装后：
 
-- `/usr/bin/paraformer-caption`：二进制本身（RUNPATH 指向 `/usr/lib/paraformer-caption`）；
-- `/usr/lib/paraformer-caption/`：两个 sherpa 库（另外运行时只有 `parec`/`pactl`）；
+- `/usr/bin/livecaption`：二进制本身（RUNPATH 指向 `/usr/lib/livecaption`）；
+- `/usr/lib/livecaption/`：两个 sherpa 库（另外运行时只有 `parec`/`pactl`）；
 - 模型不进包（161 MiB）。没传 `--project` 且当前目录没有 `models/` 时，程序用
-  `$XDG_DATA_HOME/paraformer-caption`（默认 `~/.local/share/paraformer-caption`），
+  `$XDG_DATA_HOME/livecaption`（默认 `~/.local/share/livecaption`），
   并在提示里把它建好；`/usr/share` 属于包管理器，不放用户数据。
 
 ## 启动时间
@@ -119,8 +119,8 @@ tar -xjf x-asr.tar.bz2 -C models/x-asr --strip-components=1
 
 解压后目录里还有 `test_wavs/`、`test_onnx.py` 等文件，程序不读取，可删。
 
-项目目录按 `--project` → 当前目录 → `../` → `$XDG_DATA_HOME/paraformer-caption`
-（`~/.local/share/paraformer-caption`）的顺序确定。缺模型时窗口下方浮出带下载链接的
+项目目录按 `--project` → 当前目录 → `../` → `$XDG_DATA_HOME/livecaption`
+（`~/.local/share/livecaption`）的顺序确定。缺模型时窗口下方浮出带下载链接的
 提示条（终端启动时同样打到 stderr），并把 `models/x-asr/` 建好，把手里的四个文件放进去
 后重启即可。
 

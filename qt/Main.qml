@@ -15,7 +15,7 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-    title: qsTr("X-ASR 实时字幕")
+    title: qsTr("实时字幕")
 
     // Background only: text stays fully opaque so it never loses contrast.
     property real panelAlpha: initialAlpha

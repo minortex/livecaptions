@@ -4,10 +4,10 @@
 # There is no upstream URL — the sources are the working tree, the prebuilt
 # sherpa-onnx C API archive and the two files next to this PKGBUILD.
 
-pkgname=paraformer-caption
-pkgver=0.3.0
+pkgname=livecaption
+pkgver=1.0.0
 pkgrel=1
-pkgdesc='Streaming zh-en X-ASR caption overlay (in-process sherpa-onnx)'
+pkgdesc='实时字幕 overlay (X-ASR, in-process sherpa-onnx)'
 arch=('x86_64')
 # The packaged sherpa-onnx / ONNX Runtime binaries are Apache-2.0; the repo
 # itself has no license file, so the app code adds no separate grant.
@@ -26,7 +26,7 @@ source=(
 )
 sha256sums=(
   '532c45bbd41036d83cd70606797529aa8086c2053395a58967736c727625b120'
-  'bddb7c5e5ba452c8e3485ce88a77938404d4b7c8c1b7b9127e4cc190daabdcc0'
+  'de93f1936712192ae029215a6e887a28c0395732ee01f1cb9dc99d503d06c9fa'
 )
 
 prepare() {
@@ -48,7 +48,7 @@ package() {
   local libdir="$pkgdir/usr/lib/$pkgname"
   local stage="$srcdir/sherpa-onnx"
 
-  install -Dm755 build/paraformer-caption "$pkgdir/usr/bin/$pkgname"
+  install -Dm755 build/livecaption "$pkgdir/usr/bin/$pkgname"
   # The binary carries a build-time rpath into the source tree; repoint it at
   # the private library directory.
   patchelf --set-rpath "/usr/lib/$pkgname" "$pkgdir/usr/bin/$pkgname"
