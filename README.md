@@ -29,7 +29,8 @@ cmake --build build
 | `--alpha A` | 面板初始不透明度，0–1.0，默认 0.86 |
 | `--font-size N` | 初始字号（px），14–64，默认 20 |
 | `--text STR` | 不加载模型，直接把文字填进窗口做布局/截图测试（`\n` 会转成换行） |
-| `--threads N` | onnxruntime 线程数，默认 2 |
+| `--threads N` | onnxruntime 线程数，默认 1 |
+| `--nice N` | ASR 工作线程优先级（0–19），默认 10 |
 | `--shot PNG` | 无头截图后退出（CI/验证用） |
 | `--run-seconds N` | N 秒后停止采集 |
 
@@ -97,7 +98,7 @@ sherpa-onnx 预编译库；通过 `-DSHERPA_ONNX_DIR` 指向 `$srcdir` 里的 st
 ## 启动时间
 
 启动成本几乎全在 ONNX Runtime 建 session：encoder + decoder + joiner 约 1.5 s
-（2 线程，Ryzen 7 8845HS）。模型是官方 int8 导出，不再需要生成或维护 ORT 预优化图。
+（Ryzen 7 8845HS）。模型是官方 int8 导出，不再需要生成或维护 ORT 预优化图。
 
 ## 模型文件
 
@@ -138,8 +139,9 @@ tar -xjf x-asr.tar.bz2 -C models/x-asr --strip-components=1
 
 ## 性能与模型特点
 
-CPU（2 线程）10.1 s 音频解码 0.61 s，RTF 0.061（约 16 倍实时）；5 条样本
-RTF 0.059–0.069。480 ms 分块，2 线程已足够；4 线程只快一点，却会吃到更多核。
+CPU 单线程 10.1 s 音频解码约 0.71 s，RTF 0.070（约 14 倍实时）；2 线程 RTF 0.058，
+但实测平均 0.8 核、P95 2 核，和视频抢 CPU 会卡顿。默认单线程 + 工作线程 nice 10：
+平均约 0.2 核、峰值约 1 核，输出与 2 线程一致；`--threads 2 --nice 0` 可恢复高吞吐。
 
 与旧 streaming Paraformer 相比：体积 897 → 161 MiB，加载 2.8 → 1.5 s，RTF 相当或更低；
 英文、大小写、标点明显更好，中文整体相近但并非每个词都更准。模型仍是中文同音字会错的

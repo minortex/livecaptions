@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <sys/resource.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -77,12 +79,13 @@ quint32 le32(const QByteArray &d, qint64 p) {
 }
 }  // namespace
 
-AsrEngine::AsrEngine(QString project, QString file, QString source, int threads, bool realtime,
-                     QObject *parent)
+AsrEngine::AsrEngine(QString project, QString file, QString source, int threads, int nice,
+                     bool realtime, QObject *parent)
     : QObject(parent),
       project_(std::move(project)),
       file_(std::move(file)),
       threads_(threads),
+      nice_(nice),
       realtime_(realtime) {
   source_ = std::move(source);
 }
@@ -155,6 +158,10 @@ bool AsrEngine::loadModels() {
 }
 
 void AsrEngine::run() {
+  // Keep the recognizer and its ORT pool below the compositor/video when the
+  // machine is busy. POSIX nice is per-thread on Linux, and threads created
+  // afterwards (ORT) inherit it.
+  if (nice_ > 0) setpriority(PRIO_PROCESS, 0, nice_);
   if (!loadModels()) return;
   emit ready();
 

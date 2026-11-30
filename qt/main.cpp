@@ -65,17 +65,19 @@ class CaptionBackend : public QObject {
  public:
   explicit CaptionBackend(QObject *parent = nullptr) : QObject(parent) {}
 
-  void configure(QString project, QString file, QString source, int threads, bool realtime) {
+  void configure(QString project, QString file, QString source, int threads, int nice,
+                 bool realtime) {
     project_ = std::move(project);
     file_ = std::move(file);
     source_ = std::move(source);
     threads_ = threads;
+    nice_ = nice;
     realtime_ = realtime;
   }
 
   void launch() {
     if (engine_) return;
-    engine_ = new AsrEngine(project_, file_, source_, threads_, realtime_, this);
+    engine_ = new AsrEngine(project_, file_, source_, threads_, nice_, realtime_, this);
     connect(engine_, &AsrEngine::ready, this, [this] {
       setStatus(tr("模型已加载 · 就绪"));
       start();  // capture right away; stop/start keeps the model warm
@@ -249,7 +251,8 @@ class CaptionBackend : public QObject {
   }
   QString project_, file_, source_, status_;
   QString confirmed_, live_;
-  int threads_ = 2;
+  int threads_ = 1;
+  int nice_ = 10;
   bool realtime_ = false;
   bool running_ = false;
   bool pinned_ = false;
@@ -271,15 +274,16 @@ int main(int argc, char **argv) {
   QCommandLineOption projectOpt({"p", "project"}, "project root", "dir");
   QCommandLineOption fileOpt({"f", "file"}, "feed a wav instead of a capture device", "wav");
   QCommandLineOption sourceOpt({"s", "source"}, "PipeWire source id (default: current system output)", "id");
-  QCommandLineOption threadsOpt({"t", "threads"}, "onnxruntime threads", "n", "2");
+  QCommandLineOption threadsOpt({"t", "threads"}, "onnxruntime threads", "n", "1");
+  QCommandLineOption niceOpt("nice", "nice priority for the ASR worker (0-19)", "n", "10");
   QCommandLineOption realtimeOpt("realtime", "pace a wav like live audio");
   QCommandLineOption secondsOpt("run-seconds", "stop capturing after N seconds", "s", "0");
   QCommandLineOption alphaOpt("alpha", "initial panel opacity 0.2-1.0", "a", "0.86");
   QCommandLineOption fontSizeOpt("font-size", "initial caption font size in px", "px", "20");
   QCommandLineOption textOpt("text", "preview text instead of running the recognizer", "text");
   QCommandLineOption shotOpt("shot", "save a window screenshot and quit", "png");
-  parser.addOptions({projectOpt, fileOpt, sourceOpt, threadsOpt, realtimeOpt, secondsOpt,
-                     alphaOpt, fontSizeOpt, textOpt, shotOpt});
+  parser.addOptions({projectOpt, fileOpt, sourceOpt, threadsOpt, niceOpt, realtimeOpt,
+                     secondsOpt, alphaOpt, fontSizeOpt, textOpt, shotOpt});
   parser.process(app);
 
   QString project = parser.value(projectOpt);
@@ -296,7 +300,8 @@ int main(int argc, char **argv) {
 
   CaptionBackend backend;
   backend.configure(project, parser.value(fileOpt), parser.value(sourceOpt),
-                    parser.value(threadsOpt).toInt(), parser.isSet(realtimeOpt));
+                    parser.value(threadsOpt).toInt(),
+                    qBound(0, parser.value(niceOpt).toInt(), 19), parser.isSet(realtimeOpt));
 
   QQmlApplicationEngine engine;
   engine.rootContext()->setContextProperty("backend", &backend);

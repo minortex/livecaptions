@@ -29,8 +29,8 @@ class AsrEngine : public QObject {
   Q_OBJECT
 
  public:
-  AsrEngine(QString project, QString file, QString source, int threads, bool realtime,
-            QObject *parent = nullptr);
+  AsrEngine(QString project, QString file, QString source, int threads, int nice,
+            bool realtime, QObject *parent = nullptr);
   ~AsrEngine() override;
 
   void launch();  // start the worker thread (loads models once)
@@ -63,6 +63,7 @@ class AsrEngine : public QObject {
 
   const QString project_, file_;
   const int threads_;
+  const int nice_;
   const bool realtime_;
 
   std::thread thread_;

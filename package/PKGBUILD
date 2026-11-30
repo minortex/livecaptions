@@ -6,7 +6,7 @@
 
 pkgname=livecaption
 pkgver=1.0.0
-pkgrel=3
+pkgrel=4
 pkgdesc='实时字幕 overlay (X-ASR, in-process sherpa-onnx)'
 arch=('x86_64')
 # The packaged sherpa-onnx / ONNX Runtime binaries are Apache-2.0; the repo
