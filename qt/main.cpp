@@ -99,9 +99,14 @@ class CaptionBackend : public QObject {
       emit runningChanged();
       setStatus(running_ ? tr("识别中…") : tr("已停止 · 模型仍在内存"));
     });
+    connect(engine_, &AsrEngine::liveText, this, [this](const QString &text) {
+      live_ = text;
+      emit textChanged();
+    });
     connect(engine_, &AsrEngine::finalText, this, [this](const QString &text) {
       if (text.isEmpty()) return;
       confirmed_ = joinWords(confirmed_, text);
+      live_.clear();
       emit textChanged();
     });
     connect(engine_, &AsrEngine::stats, this, [this](double audio, double, double rtf) {
@@ -144,12 +149,14 @@ class CaptionBackend : public QObject {
   // Render text without loading the model, for layout checks.
   void preview(const QString &text) {
     confirmed_ = text;
+    live_.clear();
     emit textChanged();
     setStatus(tr("文本预览"));
   }
 
   QString plainText() const {
-    return confirmed_.isEmpty() ? tr("点击开始，然后说话…") : confirmed_;
+    const QString out = joinWords(confirmed_, live_);
+    return out.isEmpty() ? tr("点击开始，然后说话…") : out;
   }
   bool running() const { return running_; }
   QString status() const { return status_; }
@@ -241,7 +248,7 @@ class CaptionBackend : public QObject {
     emit statusChanged();
   }
   QString project_, file_, source_, status_;
-  QString confirmed_;
+  QString confirmed_, live_;
   int threads_ = 2;
   bool realtime_ = false;
   bool running_ = false;

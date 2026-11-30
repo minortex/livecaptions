@@ -46,8 +46,9 @@ QT_QPA_PLATFORM=offscreen ./build/livecaption \
 
 ## Qt 客户端（QML overlay）
 
-参考 Windows 实时字幕：**一条文本流**，只显示已定稿的深色文本，逐句出现。
-没有灰色未定稿尾巴：X-ASR 没有二次纠错，假设会不断改写，展示灰字只是噪音。
+参考 Windows 实时字幕：**一条文本流**。当前假设一有输出就显示，与定稿同色、原地改写；
+停顿或句末标点后固定为定稿，继续追加下一句。没有灰色样式——X-ASR 没有二次纠错，
+用颜色区分假设与定稿没有意义。
 
 - QML（`qt/Main.qml`）+ Qt6 Quick，无边框置顶，浅色半透明面板（不是黑底）。
 - 控件用 KDE Breeze 风格（`qt/qtquickcontrols2.conf` → `org.kde.desktop`）；
@@ -73,7 +74,7 @@ QT_QPA_PLATFORM=offscreen ./build/livecaption \
   这段 lookahead），最后一句不丢。
 - 输出里的 BPE 空格会被清理：中文之间、中文与全角标点之间不再留空格，英文单词之间
   的空格保留。
-- 文本只在定稿时出现：停顿 1.2 s、句末标点或累计 120 字提交一段；长句不会无限滚动。
+- 480 ms 分块一有输出就刷新当前句；停顿 1.2 s、句末标点或累计 120 字时把当前句固定下来。
 - 语义断句：当前假设里出现靠近句尾的句末标点时提前提交
   （对应 Azure 的 Semantic segmentation），不再只等静音或 120 字。
 

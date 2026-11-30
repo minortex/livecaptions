@@ -43,6 +43,7 @@ class AsrEngine : public QObject {
   void ready();
   void sourcesReady(const QVariantList &items);
   void stateChanged(bool running);
+  void liveText(const QString &text);
   void finalText(const QString &text);
   void stats(double audio, double decode, double rtf);
   void failed(const QString &message);
@@ -85,5 +86,6 @@ class AsrEngine : public QObject {
   bool running_ = false;
   double audioS_ = 0;
   double decodeS_ = 0;
+  QString shownLive_;
   QString lastFinal_;
 };

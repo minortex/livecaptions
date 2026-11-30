@@ -232,6 +232,7 @@ void AsrEngine::startCapture() {
   if (running_) return;
   stream_ = SherpaOnnxCreateOnlineStream(recognizer_);
   audioS_ = decodeS_ = 0;
+  shownLive_.clear();
   lastFinal_.clear();
   parecBuf_.clear();
   wavPcm_.clear();
@@ -323,6 +324,13 @@ void AsrEngine::decodeChunk(const QByteArray &pcm) {
   const QString text = r ? normalizeText(QString::fromUtf8(r->text)) : QString();
   if (r) SherpaOnnxDestroyOnlineRecognizerResult(r);
 
+  // Publish every hypothesis immediately; the UI replaces the live line in
+  // place until this segment is committed.
+  if (!text.isEmpty() && text != shownLive_) {
+    shownLive_ = text;
+    emit liveText(text);
+  }
+
   const bool endpoint = SherpaOnnxOnlineStreamIsEndpoint(recognizer_, stream_) != 0;
   // Semantic segmentation: a sentence end near the tail finalizes now instead
   // of waiting for silence (Azure "Semantic" strategy).
@@ -333,6 +341,7 @@ void AsrEngine::decodeChunk(const QByteArray &pcm) {
       emit finalText(text);
     }
     SherpaOnnxOnlineStreamReset(recognizer_, stream_);
+    shownLive_.clear();
   }
 }
 
