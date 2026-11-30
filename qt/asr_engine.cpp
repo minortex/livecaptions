@@ -17,9 +17,9 @@
 namespace {
 constexpr int kSampleRate = 16000;
 constexpr int kChunkBytes = kSampleRate / 10 * 2;  // 100 ms of s16 mono
-// Commit the grey tail once it grows past this, instead of letting it scroll
-// away while waiting for a pause.
-constexpr int kMaxPartialChars = 120;
+// Commit the current sentence once it grows past this, instead of letting it
+// run forever while waiting for a pause.
+constexpr int kMaxSegmentChars = 120;
 using Clock = std::chrono::steady_clock;
 
 bool hasLateSentenceEnd(const QString &text) {
@@ -232,7 +232,6 @@ void AsrEngine::startCapture() {
   if (running_) return;
   stream_ = SherpaOnnxCreateOnlineStream(recognizer_);
   audioS_ = decodeS_ = 0;
-  shownPartial_.clear();
   lastFinal_.clear();
   parecBuf_.clear();
   wavPcm_.clear();
@@ -324,24 +323,16 @@ void AsrEngine::decodeChunk(const QByteArray &pcm) {
   const QString text = r ? normalizeText(QString::fromUtf8(r->text)) : QString();
   if (r) SherpaOnnxDestroyOnlineRecognizerResult(r);
 
-  // X-ASR grows its hypothesis every 480 ms chunk; waiting for it to stop
-  // changing would trail live speech by seconds. Show every revision.
-  if (!text.isEmpty() && text != shownPartial_) {
-    shownPartial_ = text;
-    emit partial(text);
-  }
-
   const bool endpoint = SherpaOnnxOnlineStreamIsEndpoint(recognizer_, stream_) != 0;
   // Semantic segmentation: a sentence end near the tail finalizes now instead
   // of waiting for silence (Azure "Semantic" strategy).
   const bool semantic = !endpoint && text.size() >= 16 && hasLateSentenceEnd(text);
-  if (endpoint || semantic || text.size() >= kMaxPartialChars) {
+  if (endpoint || semantic || text.size() >= kMaxSegmentChars) {
     if (!text.isEmpty()) {
       lastFinal_ = text;
       emit finalText(text);
     }
     SherpaOnnxOnlineStreamReset(recognizer_, stream_);
-    shownPartial_.clear();
   }
 }
 

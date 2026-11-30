@@ -52,13 +52,11 @@ QString joinWords(const QString &a, const QString &b) {
 
 class CaptionBackend : public QObject {
   Q_OBJECT
-  Q_PROPERTY(QString html READ html NOTIFY textChanged)
   Q_PROPERTY(QString plainText READ plainText NOTIFY textChanged)
   Q_PROPERTY(bool running READ running NOTIFY runningChanged)
   Q_PROPERTY(QString status READ status NOTIFY statusChanged)
   Q_PROPERTY(QVariantList sources READ sources NOTIFY sourcesChanged)
   Q_PROPERTY(QString source READ source NOTIFY sourceChanged)
-  Q_PROPERTY(QString partialColor READ partialColor WRITE setPartialColor)
   Q_PROPERTY(bool pinned READ pinned NOTIFY pinnedChanged)
   Q_PROPERTY(bool needsModels READ needsModels NOTIFY needsModelsChanged)
   Q_PROPERTY(QString modelsHint READ modelsHint NOTIFY modelsHintChanged)
@@ -101,14 +99,9 @@ class CaptionBackend : public QObject {
       emit runningChanged();
       setStatus(running_ ? tr("识别中…") : tr("已停止 · 模型仍在内存"));
     });
-    connect(engine_, &AsrEngine::partial, this, [this](const QString &text) {
-      partial_ = text;
-      emit textChanged();
-    });
     connect(engine_, &AsrEngine::finalText, this, [this](const QString &text) {
       if (text.isEmpty()) return;
       confirmed_ = joinWords(confirmed_, text);
-      partial_.clear();
       emit textChanged();
     });
     connect(engine_, &AsrEngine::stats, this, [this](double audio, double, double rtf) {
@@ -151,40 +144,18 @@ class CaptionBackend : public QObject {
   // Render text without loading the model, for layout checks.
   void preview(const QString &text) {
     confirmed_ = text;
-    partial_.clear();
     emit textChanged();
     setStatus(tr("文本预览"));
   }
 
-  QString html() const {
-    QString out = confirmed_.toHtmlEscaped();
-    if (!partial_.isEmpty()) {
-      if (!out.isEmpty() && endsWord(confirmed_, false) && endsWord(partial_, true)) out += ' ';
-      out += QStringLiteral("<span style=\"color:") + partialColor_ + QStringLiteral("\">") +
-             partial_.toHtmlEscaped() +
-             QStringLiteral("</span>");
-    }
-    return out;
-  }
   QString plainText() const {
-    QString out = confirmed_;
-    if (!partial_.isEmpty()) {
-      if (!out.isEmpty() && endsWord(confirmed_, false) && endsWord(partial_, true)) out += ' ';
-      out += partial_;
-    }
-    return out.isEmpty() ? tr("点击开始，然后说话…") : out;
+    return confirmed_.isEmpty() ? tr("点击开始，然后说话…") : confirmed_;
   }
   bool running() const { return running_; }
   QString status() const { return status_; }
   QVariantList sources() const { return sources_; }
   QString source() const { return source_; }
-  QString partialColor() const { return partialColor_; }
   bool pinned() const { return pinned_; }
-  void setPartialColor(const QString &c) {
-    if (c == partialColor_) return;
-    partialColor_ = c;
-    emit textChanged();
-  }
 
   Q_INVOKABLE void start() {
     if (!engine_) launch();
@@ -270,8 +241,7 @@ class CaptionBackend : public QObject {
     emit statusChanged();
   }
   QString project_, file_, source_, status_;
-  QString partialColor_{QStringLiteral("#5b6b7d")};
-  QString confirmed_, partial_;
+  QString confirmed_;
   int threads_ = 2;
   bool realtime_ = false;
   bool running_ = false;

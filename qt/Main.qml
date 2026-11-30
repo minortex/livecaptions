@@ -106,17 +106,8 @@ Window {
 
     readonly property color fg: Kirigami.Theme.textColor
     readonly property color dim: Qt.rgba(fg.r, fg.g, fg.b, 0.55)
-    readonly property string dimCss: "rgba(" + Math.round(dim.r * 255) + ","
-                                      + Math.round(dim.g * 255) + ","
-                                      + Math.round(dim.b * 255) + "," + dim.a.toFixed(2) + ")"
     readonly property color shadowColor: (0.299 * fg.r + 0.587 * fg.g + 0.114 * fg.b) > 0.5
                                          ? "#000000" : "#ffffff"
-
-    Binding {
-        target: backend
-        property: "partialColor"
-        value: root.dimCss
-    }
 
     Connections {
         target: backend
@@ -226,10 +217,8 @@ Window {
                     Text {
                         id: body
                         width: parent.width
-                        textFormat: Text.RichText
-                        text: backend.html.length > 0
-                              ? backend.html
-                              : "<span style='color:" + root.dimCss + "'>" + qsTr("点击开始，然后说话…") + "</span>"
+                        textFormat: Text.PlainText
+                        text: backend.plainText
                         color: root.fg
                         font.family: Kirigami.Theme.defaultFont.family
                         font.pixelSize: root.fontSize

@@ -46,8 +46,8 @@ QT_QPA_PLATFORM=offscreen ./build/livecaption \
 
 ## Qt 客户端（QML overlay）
 
-参考 Windows 实时字幕：**一条文本流**，已定稿的深色、正在识别的灰色尾巴直接拼在后面，
-定稿时原地变深、新文字继续追加；没有独立的“大字区/列表”两块。
+参考 Windows 实时字幕：**一条文本流**，只显示已定稿的深色文本，逐句出现。
+没有灰色未定稿尾巴：X-ASR 没有二次纠错，假设会不断改写，展示灰字只是噪音。
 
 - QML（`qt/Main.qml`）+ Qt6 Quick，无边框置顶，浅色半透明面板（不是黑底）。
 - 控件用 KDE Breeze 风格（`qt/qtquickcontrols2.conf` → `org.kde.desktop`）；
@@ -73,10 +73,9 @@ QT_QPA_PLATFORM=offscreen ./build/livecaption \
   这段 lookahead），最后一句不丢。
 - 输出里的 BPE 空格会被清理：中文之间、中文与全角标点之间不再留空格，英文单词之间
   的空格保留。
-- 灰色未定稿文本不会无限变长：停顿 1.2 s 或累计 120 字就强制定稿，不再滚到看不见。
-- 灰色未定稿直接跟随当前假设：480 ms 分块一更新就显示，避免“稳定门槛”让字幕落后数秒。
-- 语义断句：当前假设里出现靠近句尾的句末标点时提前定稿
-  （对应 Azure 的 Semantic segmentation），不再只等静音或 40 字。
+- 文本只在定稿时出现：停顿 1.2 s、句末标点或累计 120 字提交一段；长句不会无限滚动。
+- 语义断句：当前假设里出现靠近句尾的句末标点时提前提交
+  （对应 Azure 的 Semantic segmentation），不再只等静音或 120 字。
 
 ## 打包（Arch）
 
