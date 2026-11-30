@@ -1,4 +1,4 @@
-// Paraformer live caption overlay: QML view over an in-process sherpa-onnx
+// X-ASR live caption overlay: QML view over an in-process sherpa-onnx
 // recognizer (see asr_engine.cpp). The model loads once; stop/start only
 // restarts the capture. Text is one flow: finalized text stays, the
 // in-progress tail follows in a lighter colour.
@@ -29,17 +29,24 @@
 
 namespace {
 // Kept in sync with the QML window title; KWin scripts match on it.
-constexpr auto kCaption = "Paraformer 实时字幕";
+constexpr auto kCaption = "X-ASR 实时字幕";
 
 bool endsWord(const QString &s, bool left) {
   if (s.isEmpty()) return false;
   const QChar c = left ? s.front() : s.back();
   return c.isLetterOrNumber() && c.unicode() < 128;
 }
+bool endsSentencePunct(const QString &s) {
+  if (s.isEmpty()) return false;
+  const QChar c = s.back();
+  return c == u'.' || c == u'!' || c == u'?' || c == u',' || c == u';' || c == u':';
+}
 QString joinWords(const QString &a, const QString &b) {
   if (a.isEmpty()) return b;
   if (b.isEmpty()) return a;
-  return (endsWord(a, false) && endsWord(b, true)) ? a + ' ' + b : a + b;
+  const bool space = (endsWord(a, false) && endsWord(b, true)) ||
+                     (endsSentencePunct(a) && endsWord(b, true));
+  return space ? a + ' ' + b : a + b;
 }
 }  // namespace
 
@@ -56,7 +63,6 @@ class CaptionBackend : public QObject {
   Q_PROPERTY(bool needsModels READ needsModels NOTIFY needsModelsChanged)
   Q_PROPERTY(QString modelsHint READ modelsHint NOTIFY modelsHintChanged)
   Q_PROPERTY(QString asrModelUrl READ asrModelUrl CONSTANT)
-  Q_PROPERTY(QString punctuationModelUrl READ punctuationModelUrl CONSTANT)
 
  public:
   explicit CaptionBackend(QObject *parent = nullptr) : QObject(parent) {}
@@ -119,7 +125,7 @@ class CaptionBackend : public QObject {
       const QString prefix = project + QStringLiteral("/models/");
       QStringList names;
       for (const auto &path : missing) names << path.mid(prefix.size());
-      modelsHint_ = tr("缺少 %1 —— 把模型放进 %2/models/ 后重启")
+      modelsHint_ = tr("缺少 %1 —— 把模型放进 %2/models/x-asr/ 后重启")
                         .arg(names.join(QStringLiteral("、")), project);
       emit modelsHintChanged();
       emit needsModelsChanged();
@@ -127,11 +133,11 @@ class CaptionBackend : public QObject {
       // The default Qt message handler writes nothing here; print the CLI hint
       // directly so a terminal launch explains itself.
       QTextStream(stderr) << tr("缺少模型：%1\n"
-                                "把模型放进 %2/models/\n"
-                                "  识别模型 %3 → encoder.onnx decoder.onnx tokens.txt\n"
-                                "  标点模型 %4 → punct/model.int8.onnx\n")
+                                "把模型放进 %2/models/x-asr/\n"
+                                "  %3 → encoder.int8.onnx decoder.onnx "
+                                "joiner.int8.onnx tokens.txt\n")
                                  .arg(missing.join(QStringLiteral("\n  ")), project,
-                                      kAsrModelUrl, kPunctuationModelUrl)
+                                      kModelUrl)
                           << Qt::endl;
     });
     setStatus(tr("正在加载模型…"));
@@ -140,8 +146,7 @@ class CaptionBackend : public QObject {
 
   bool needsModels() const { return needsModels_; }
   QString modelsHint() const { return modelsHint_; }
-  QString asrModelUrl() const { return QString::fromLatin1(kAsrModelUrl); }
-  QString punctuationModelUrl() const { return QString::fromLatin1(kPunctuationModelUrl); }
+  QString asrModelUrl() const { return QString::fromLatin1(kModelUrl); }
 
   // Render text without loading the model, for layout checks.
   void preview(const QString &text) {
@@ -284,7 +289,7 @@ int main(int argc, char **argv) {
   QCoreApplication::setApplicationName("paraformer-caption");
 
   QCommandLineParser parser;
-  parser.setApplicationDescription("Paraformer streaming caption overlay");
+  parser.setApplicationDescription("X-ASR streaming caption overlay");
   parser.addHelpOption();
   QCommandLineOption projectOpt({"p", "project"}, "project root", "dir");
   QCommandLineOption fileOpt({"f", "file"}, "feed a wav instead of a capture device", "wav");
@@ -303,9 +308,9 @@ int main(int argc, char **argv) {
   QString project = parser.value(projectOpt);
   if (project.isEmpty()) {
     const QDir cwd = QDir::current();
-    project = QFileInfo::exists(cwd.filePath("models/tokens.txt"))
+    project = QFileInfo::exists(cwd.filePath("models/x-asr/tokens.txt"))
                   ? cwd.absolutePath()
-                  : QFileInfo(cwd.filePath("../models/tokens.txt")).exists()
+                  : QFileInfo(cwd.filePath("../models/x-asr/tokens.txt")).exists()
                         ? QFileInfo(cwd.filePath("..")).absoluteFilePath()
                         // Installed builds keep models in the user's data dir;
                         // /usr/share belongs to the package manager.

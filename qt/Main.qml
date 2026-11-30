@@ -15,7 +15,7 @@ Window {
     visible: true
     color: "transparent"
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
-    title: qsTr("Paraformer 实时字幕")
+    title: qsTr("X-ASR 实时字幕")
 
     // Background only: text stays fully opaque so it never loses contrast.
     property real panelAlpha: initialAlpha
@@ -370,14 +370,9 @@ Window {
                     text: backend.modelsHint
                 }
                 Button {
-                    text: qsTr("识别模型")
+                    text: qsTr("下载模型")
                     font.pixelSize: hintText.font.pixelSize
                     onClicked: Qt.openUrlExternally(backend.asrModelUrl)
-                }
-                Button {
-                    text: qsTr("标点模型")
-                    font.pixelSize: hintText.font.pixelSize
-                    onClicked: Qt.openUrlExternally(backend.punctuationModelUrl)
                 }
             }
         }

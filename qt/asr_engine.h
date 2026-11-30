@@ -10,24 +10,21 @@
 #include <mutex>
 #include <thread>
 
-struct SherpaOnnxOfflinePunctuation;
 struct SherpaOnnxOnlineRecognizer;
 struct SherpaOnnxOnlineStream;
 class QFile;
 class QProcess;
 
-// Where the two model archives come from; shared with the "missing models"
-// prompt in main.cpp.
-inline constexpr auto kAsrModelUrl =
+// Where the model archive comes from; shared with the "missing models" prompt
+// in main.cpp.
+inline constexpr auto kModelUrl =
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
-    "sherpa-onnx-streaming-paraformer-bilingual-zh-en.tar.bz2";
-inline constexpr auto kPunctuationModelUrl =
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/punctuation-models/"
-    "sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2";
+    "sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-"
+    "2026-06-05.tar.bz2";
 
-// In-process sherpa-onnx streaming Paraformer. Owns the recognizer, the
-// microphone/system-output capture and the punctuation model; results are
-// delivered through signals from a worker thread.
+// In-process sherpa-onnx streaming X-ASR (zipformer2 transducer). Owns the
+// recognizer and microphone/system-output capture; results are delivered
+// through signals from a worker thread.
 class AsrEngine : public QObject {
   Q_OBJECT
 
@@ -63,7 +60,6 @@ class AsrEngine : public QObject {
   void flushStream();
   bool readChunk(QByteArray &out, bool &eof);
   QVariantList listSources() const;
-  QString punctuate(const QString &text) const;
 
   const QString project_, file_;
   const int threads_;
@@ -79,7 +75,6 @@ class AsrEngine : public QObject {
 
   const SherpaOnnxOnlineRecognizer *recognizer_ = nullptr;
   const SherpaOnnxOnlineStream *stream_ = nullptr;
-  const SherpaOnnxOfflinePunctuation *punctuator_ = nullptr;
 
   // Capture state, worker thread only.
   QString source_;
@@ -91,10 +86,6 @@ class AsrEngine : public QObject {
   bool running_ = false;
   double audioS_ = 0;
   double decodeS_ = 0;
-  QString lastRaw_;
   QString shownPartial_;
-  int stableCount_ = 0;
-  QString punctCacheText_;
-  QString punctCacheResult_;
   QString lastFinal_;
 };

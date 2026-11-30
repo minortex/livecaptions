@@ -19,20 +19,53 @@ constexpr int kSampleRate = 16000;
 constexpr int kChunkBytes = kSampleRate / 10 * 2;  // 100 ms of s16 mono
 // Commit the grey tail once it grows past this, instead of letting it scroll
 // away while waiting for a pause.
-constexpr int kMaxPartialChars = 40;
-// A hypothesis must survive this many decode steps (~300 ms) before it is
-// shown, so the grey text stops flickering (Azure calls this a stable partial).
-constexpr int kStableUpdates = 3;
+constexpr int kMaxPartialChars = 120;
 using Clock = std::chrono::steady_clock;
 
-bool hasLateSentenceEnd(const QString &punct) {
-  const int n = punct.size();
+bool hasLateSentenceEnd(const QString &text) {
+  const int n = text.size();
   for (int i = 0; i + 1 < n; ++i) {
-    const QChar c = punct.at(i);
-    if ((c == u'。' || c == u'！' || c == u'？' || c == u'…') && i >= n * 3 / 4)
-      return true;
+    const QChar c = text.at(i);
+    const bool end = c == u'。' || c == u'！' || c == u'？' || c == u'…' ||
+                     c == u'.' || c == u'!' || c == u'?';
+    if (end && i >= n * 3 / 4) return true;
   }
   return false;
+}
+
+bool isCjk(QChar c) {
+  const ushort u = c.unicode();
+  return (u >= 0x3400 && u <= 0x4DBF) || (u >= 0x4E00 && u <= 0x9FFF) ||
+         (u >= 0xF900 && u <= 0xFAFF);
+}
+
+bool isCjkPunct(QChar c) {
+  static const QString kPunct = QStringLiteral("，。！？；：、（）《》〈〉【】「」『』“”‘’");
+  return kPunct.contains(c);
+}
+
+bool isAsciiPunctNoLeadingSpace(QChar c) {
+  return QStringLiteral(",.!?;:%)]}").contains(c);
+}
+
+// X-ASR emits BPE-level spaces. Drop the ones that only separate CJK text or
+// hug punctuation; keep the ones between CJK and Latin words and inside English.
+QString normalizeText(const QString &text) {
+  QString out;
+  out.reserve(text.size());
+  for (int i = 0; i < text.size(); ++i) {
+    const QChar c = text.at(i);
+    if (c == u' ') {
+      const QChar prev = out.isEmpty() ? QChar() : out.back();
+      const QChar next = i + 1 < text.size() ? text.at(i + 1) : QChar();
+      if ((isCjk(prev) && (isCjk(next) || isCjkPunct(next))) ||
+          (isCjkPunct(prev) && (isCjk(next) || isCjkPunct(next))) ||
+          isAsciiPunctNoLeadingSpace(next))
+        continue;
+    }
+    out.append(c);
+  }
+  return out;
 }
 
 quint16 le16(const QByteArray &d, qint64 p) {
@@ -76,23 +109,17 @@ void AsrEngine::close() {
 }
 
 bool AsrEngine::loadModels() {
-  const QString models = project_ + "/models/";
-  // ORT-optimised graphs start faster; the plain ones from the release archive
-  // work as-is, so a fresh download needs no extra step.
-  const auto pick = [&models](const char *name) {
-    const QString opt = models + name + ".opt.onnx";
-    return QFileInfo::exists(opt) ? opt : models + name + ".onnx";
-  };
-  const QString enc = pick("encoder");
-  const QString dec = pick("decoder");
+  const QString models = project_ + "/models/x-asr/";
+  const QString enc = models + "encoder.int8.onnx";
+  const QString dec = models + "decoder.onnx";
+  const QString joiner = models + "joiner.int8.onnx";
   const QString tokens = models + "tokens.txt";
-  const QString punct = models + "punct/model.int8.onnx";
   QStringList missing;
-  for (const auto &path : {enc, dec, tokens, punct})
+  for (const auto &path : {enc, dec, joiner, tokens})
     if (!QFileInfo::exists(path)) missing << path;
   if (!missing.isEmpty()) {
     // Ready for the download: unzip straight into the printed directory.
-    QDir().mkpath(models + "punct");
+    QDir().mkpath(models);
     emit modelsMissing(project_, missing);
     return false;
   }
@@ -101,36 +128,27 @@ bool AsrEngine::loadModels() {
   std::memset(&cfg, 0, sizeof(cfg));
   const QByteArray encU8 = enc.toUtf8();
   const QByteArray decU8 = dec.toUtf8();
+  const QByteArray joinerU8 = joiner.toUtf8();
   const QByteArray tokensU8 = tokens.toUtf8();
   cfg.feat_config.sample_rate = kSampleRate;
   cfg.feat_config.feature_dim = 80;
-  cfg.model_config.paraformer.encoder = encU8.constData();
-  cfg.model_config.paraformer.decoder = decU8.constData();
+  cfg.model_config.transducer.encoder = encU8.constData();
+  cfg.model_config.transducer.decoder = decU8.constData();
+  cfg.model_config.transducer.joiner = joinerU8.constData();
   cfg.model_config.tokens = tokensU8.constData();
+  cfg.model_config.model_type = "zipformer2";
   cfg.model_config.num_threads = threads_;
   cfg.model_config.provider = "cpu";
   cfg.decoding_method = "greedy_search";
   cfg.enable_endpoint = 1;
   cfg.rule1_min_trailing_silence = 2.4f;
-  cfg.rule2_min_trailing_silence = 0.6f;
+  cfg.rule2_min_trailing_silence = 1.2f;
   cfg.rule3_min_utterance_length = 20.0f;
 
   // The const char* fields above must outlive the call only.
   recognizer_ = SherpaOnnxCreateOnlineRecognizer(&cfg);
   if (!recognizer_) {
     emit failed(tr("识别器初始化失败"));
-    return false;
-  }
-
-  SherpaOnnxOfflinePunctuationConfig pcfg;
-  std::memset(&pcfg, 0, sizeof(pcfg));
-  const QByteArray punctU8 = punct.toUtf8();
-  pcfg.model.ct_transformer = punctU8.constData();
-  pcfg.model.num_threads = threads_;
-  pcfg.model.provider = "cpu";
-  punctuator_ = SherpaOnnxCreateOfflinePunctuation(&pcfg);
-  if (!punctuator_) {
-    emit failed(tr("标点模型初始化失败"));
     return false;
   }
   return true;
@@ -204,10 +222,6 @@ void AsrEngine::run() {
     SherpaOnnxDestroyOnlineStream(stream_);
     stream_ = nullptr;
   }
-  if (punctuator_) {
-    SherpaOnnxDestroyOfflinePunctuation(punctuator_);
-    punctuator_ = nullptr;
-  }
   if (recognizer_) {
     SherpaOnnxDestroyOnlineRecognizer(recognizer_);
     recognizer_ = nullptr;
@@ -218,11 +232,7 @@ void AsrEngine::startCapture() {
   if (running_) return;
   stream_ = SherpaOnnxCreateOnlineStream(recognizer_);
   audioS_ = decodeS_ = 0;
-  lastRaw_.clear();
   shownPartial_.clear();
-  stableCount_ = 0;
-  punctCacheText_.clear();
-  punctCacheResult_.clear();
   lastFinal_.clear();
   parecBuf_.clear();
   wavPcm_.clear();
@@ -311,64 +321,35 @@ void AsrEngine::decodeChunk(const QByteArray &pcm) {
 
   const SherpaOnnxOnlineRecognizerResult *r =
       SherpaOnnxGetOnlineStreamResult(recognizer_, stream_);
-  const QString text = r ? QString::fromUtf8(r->text) : QString();
+  const QString text = r ? normalizeText(QString::fromUtf8(r->text)) : QString();
   if (r) SherpaOnnxDestroyOnlineRecognizerResult(r);
 
-  // Follow how long the hypothesis has been unchanged.
-  if (!text.isEmpty() && text == lastRaw_) {
-    ++stableCount_;
-  } else {
-    lastRaw_ = text;
-    stableCount_ = text.isEmpty() ? 0 : 1;
-  }
-
-  // Punctuation is only recomputed when the hypothesis changes (same trick as
-  // Google Live Caption's tail cache), and only stable text is displayed.
-  bool havePunct = false;
-  QString punctText;
-  const auto punct = [&]() -> const QString & {
-    if (!havePunct) {
-      if (text == punctCacheText_) {
-        punctText = punctCacheResult_;
-      } else {
-        punctText = punctuate(text);
-        punctCacheText_ = text;
-        punctCacheResult_ = punctText;
-      }
-      havePunct = true;
-    }
-    return punctText;
-  };
-
-  if (!text.isEmpty() && stableCount_ >= kStableUpdates && text != shownPartial_) {
+  // X-ASR grows its hypothesis every 480 ms chunk; waiting for it to stop
+  // changing would trail live speech by seconds. Show every revision.
+  if (!text.isEmpty() && text != shownPartial_) {
     shownPartial_ = text;
-    emit partial(punct());
+    emit partial(text);
   }
 
   const bool endpoint = SherpaOnnxOnlineStreamIsEndpoint(recognizer_, stream_) != 0;
-  // Semantic segmentation: a sentence end near the tail of a stable segment
-  // finalizes now instead of waiting for silence (Azure "Semantic" strategy).
-  const bool semantic = !endpoint && stableCount_ >= kStableUpdates &&
-                        text.size() >= 16 && hasLateSentenceEnd(punct());
+  // Semantic segmentation: a sentence end near the tail finalizes now instead
+  // of waiting for silence (Azure "Semantic" strategy).
+  const bool semantic = !endpoint && text.size() >= 16 && hasLateSentenceEnd(text);
   if (endpoint || semantic || text.size() >= kMaxPartialChars) {
     if (!text.isEmpty()) {
       lastFinal_ = text;
-      emit finalText(punct());
+      emit finalText(text);
     }
     SherpaOnnxOnlineStreamReset(recognizer_, stream_);
-    lastRaw_.clear();
     shownPartial_.clear();
-    stableCount_ = 0;
-    punctCacheText_.clear();
-    punctCacheResult_.clear();
   }
 }
 
 void AsrEngine::flushStream() {
   if (!stream_) return;
-  // A 600 ms window needs the words right before it; pad like the tail of a
-  // live capture so the last character is not dropped.
-  std::vector<float> silence(kSampleRate * 3 / 5, 0.0f);
+  // 480 ms chunks leave the final word in the lookahead; pad a full second so
+  // the last character is decoded instead of being cut at the sentence end.
+  std::vector<float> silence(kSampleRate, 0.0f);
   SherpaOnnxOnlineStreamAcceptWaveform(stream_, kSampleRate, silence.data(),
                                        int(silence.size()));
   SherpaOnnxOnlineStreamInputFinished(stream_);
@@ -377,11 +358,11 @@ void AsrEngine::flushStream() {
 
   const SherpaOnnxOnlineRecognizerResult *r =
       SherpaOnnxGetOnlineStreamResult(recognizer_, stream_);
-  const QString text = r ? QString::fromUtf8(r->text) : QString();
+  const QString text = r ? normalizeText(QString::fromUtf8(r->text)) : QString();
   if (r) SherpaOnnxDestroyOnlineRecognizerResult(r);
   if (!text.isEmpty() && text != lastFinal_) {
     lastFinal_ = text;
-    emit finalText(punctuate(text));
+    emit finalText(text);
   }
 }
 
@@ -425,16 +406,6 @@ bool AsrEngine::readChunk(QByteArray &out, bool &eof) {
   out = parecBuf_.left(kChunkBytes);
   parecBuf_.remove(0, out.size());
   return true;
-}
-
-QString AsrEngine::punctuate(const QString &text) const {
-  if (!punctuator_) return text;
-  const QByteArray in = text.toUtf8();
-  const char *out = SherpaOfflinePunctuationAddPunct(punctuator_, in.constData());
-  if (!out) return text;
-  const QString result = QString::fromUtf8(out);
-  SherpaOfflinePunctuationFreeText(out);
-  return result;
 }
 
 QVariantList AsrEngine::listSources() const {

@@ -1,7 +1,8 @@
 # 旧 Python 实现 — 归档
 
 Qt 客户端的生产路径已经改成进程内 C++（`qt/asr_engine.cpp` 直接调 sherpa-onnx C API），
-这里的 Python 命令行实现与参考模型不再被应用使用，保留用于对照、基准和 NPU 研究。
+后端模型已切换到 X-ASR；这里的 Python 命令行实现与参考模型不再被应用使用，保留用于对照、
+基准和 NPU 研究。仓库不再保留 Paraformer 权重，脚本运行需自备旧模型。
 
 依赖：本目录的 `pyproject.toml`（numpy、sherpa-onnx）。
 `uv sync --project archive/python` 建 `archive/python/.venv`；脚本都从**项目根目录**运行，

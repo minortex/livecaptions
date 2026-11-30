@@ -1,14 +1,13 @@
-# Maintainer: minortex
-texsd.tt29@outlook.com
+# Maintainer: minortex <texsd.tt29@outlook.com>
 # Local-only package: it compiles the checkout this directory sits in. Models
-# are not shipped (~1.6 GiB); the app prompts with download links at runtime.
+# are not shipped (~161 MiB); the app prompts with a download link at runtime.
 # There is no upstream URL — the sources are the working tree, the prebuilt
 # sherpa-onnx C API archive and the two files next to this PKGBUILD.
 
 pkgname=paraformer-caption
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
-pkgdesc='Streaming zh-en Paraformer caption overlay (in-process sherpa-onnx)'
+pkgdesc='Streaming zh-en X-ASR caption overlay (in-process sherpa-onnx)'
 arch=('x86_64')
 # The packaged sherpa-onnx / ONNX Runtime binaries are Apache-2.0; the repo
 # itself has no license file, so the app code adds no separate grant.
@@ -27,7 +26,7 @@ source=(
 )
 sha256sums=(
   '532c45bbd41036d83cd70606797529aa8086c2053395a58967736c727625b120'
-  '4627042601a0aa7ced8d56b8edc4003ce7255b0e79094386cef8892720bcaba5'
+  'bddb7c5e5ba452c8e3485ce88a77938404d4b7c8c1b7b9127e4cc190daabdcc0'
 )
 
 prepare() {

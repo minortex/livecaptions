@@ -1,13 +1,13 @@
-# Streaming Paraformer 实时字幕（CPU / Qt6）
+# Streaming 实时字幕（X-ASR / CPU / Qt6）
 
-流式中英混说 Paraformer 字幕客户端。模型取
-`sherpa-onnx-streaming-paraformer-bilingual-zh-en`（Apache-2.0，源自 ModelScope
-`damo/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8404-online`）。
+流式中英混说实时字幕客户端。模型取 sherpa-onnx 官方发布的
+`sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05`
+（Apache-2.0，源自 `Gilgamesh-J/X-ASR`：约 100 万小时训练、0.16B 参数、480 ms 分块），
+自带标点与大小写，不再外挂标点模型。
 
 识别在**进程内 C++** 完成：`qt/asr_engine.cpp` 直接调 sherpa-onnx C API +
 ONNX Runtime（`third_party/sherpa-onnx/`，v2.0.1 预编译库）。运行时不启动 Python、
-不走 IPC、不依赖 `.venv`。采集用 `parec` 子进程，标点用 sherpa-onnx 的
-`OfflinePunctuation`。
+不走 IPC、不依赖 `.venv`。采集用 `parec` 子进程。
 
 ## 构建与运行
 
@@ -22,7 +22,7 @@ cmake --build build
 
 | 选项 | 作用 |
 |---|---|
-| `--project DIR` | 项目根目录（默认自动向上找 `models/tokens.txt`） |
+| `--project DIR` | 项目根目录（默认自动向上找 `models/x-asr/tokens.txt`） |
 | `--file WAV` | 不采集设备，改喂 16 kHz 单声道 wav |
 | `--realtime` | 文件按实时速度喂入，便于观察增量效果 |
 | `--source ID` | 启动时选中某个 PipeWire 源（id 见下拉列表） |
@@ -69,11 +69,13 @@ QT_QPA_PLATFORM=offscreen ./build/paraformer-caption \
 - 音源下拉分为「系统输出 · …」和「麦克风 · …」，默认选 `pactl get-default-sink`
   对应的系统输出（带「（当前）」），切换立即重开采集。
 - 模型只加载一次：停止/再开始只重建采集流，权重始终驻留内存。
-- 定稿句补标点，每句 3–8 ms；停止或音频读完时补 600 ms 静音冲刷尾字，最后一句不丢。
-- 灰色未定稿文本不会无限变长：停顿 0.6 s 或累计 40 字就强制定稿，不再滚到看不见。
-- 灰色未定稿采用「稳定部分结果」：同一假设连续约 300 ms 不变才显示，避免闪烁；
-  标点模型只在该假设变化时重算（缓存），不会每个分片都跑。
-- 语义断句：稳定文本里标点模型预测到靠近句尾的句末标点时提前定稿
+- X-ASR 自带标点与大小写；停止或音频读完时补 1.0 s 静音冲刷尾字（480 ms 分块需要
+  这段 lookahead），最后一句不丢。
+- 输出里的 BPE 空格会被清理：中文之间、中文与全角标点之间不再留空格，英文单词之间
+  的空格保留。
+- 灰色未定稿文本不会无限变长：停顿 1.2 s 或累计 120 字就强制定稿，不再滚到看不见。
+- 灰色未定稿直接跟随当前假设：480 ms 分块一更新就显示，避免“稳定门槛”让字幕落后数秒。
+- 语义断句：当前假设里出现靠近句尾的句末标点时提前定稿
   （对应 Azure 的 Semantic segmentation），不再只等静音或 40 字。
 
 ## 打包（Arch）
@@ -88,86 +90,60 @@ sherpa-onnx 预编译库；通过 `-DSHERPA_ONNX_DIR` 指向 `$srcdir` 里的 st
 
 - `/usr/bin/paraformer-caption`：二进制本身（RUNPATH 指向 `/usr/lib/paraformer-caption`）；
 - `/usr/lib/paraformer-caption/`：两个 sherpa 库（另外运行时只有 `parec`/`pactl`）；
-- 模型不进包（1.6 GiB）。没传 `--project` 且当前目录没有 `models/` 时，程序用
+- 模型不进包（161 MiB）。没传 `--project` 且当前目录没有 `models/` 时，程序用
   `$XDG_DATA_HOME/paraformer-caption`（默认 `~/.local/share/paraformer-caption`），
   并在提示里把它建好；`/usr/share` 属于包管理器，不放用户数据。
 
 ## 启动时间
 
-启动成本几乎全在 ONNX Runtime 建 session：encoder 2.4 s、decoder 0.4 s、标点 0.2 s。
-仓库带 ORT 预优化图（`models/{encoder,decoder}.opt.onnx`，`scripts/make_optimized_models.py`
-生成），跳过每次启动的图优化：
-
-```bash
-uv run --with onnxruntime python scripts/make_optimized_models.py   # 换 CPU 后重跑
-```
-
-实测到就绪：进程内 C++ `2.3–2.5 s`，等价 Python 服务 `2.3–2.6 s`——差别只在是否起
-解释器（<0.05 s），session 初始化占绝大部分。int8 动态量化能到 1.5 s，但实测会掉字
-（`这这是…`、`后后它它`），不采用。
+启动成本几乎全在 ONNX Runtime 建 session：encoder + decoder + joiner 约 1.5 s
+（2 线程，Ryzen 7 8845HS）。模型是官方 int8 导出，不再需要生成或维护 ORT 预优化图。
 
 ## 模型文件
 
 | 文件 | 大小 | 用途 |
 |---|---|---|
-| `models/encoder.opt.onnx` / `decoder.opt.onnx` | 606 / 218 MiB | 客户端实际加载（ORT 预优化） |
-| `models/encoder.onnx` / `decoder.onnx` | 607 / 218 MiB | 原始模型，预优化图的来源；没有 `.opt` 时直接加载这两个 |
-| `models/tokens.txt` | 74 KiB | token 词表 |
-| `models/punct/model.int8.onnx` | 73 MiB | 中英标点（ct-transformer int8） |
+| `models/x-asr/encoder.int8.onnx` | 149 MiB | zipformer2 流式 encoder |
+| `models/x-asr/decoder.onnx` | 11 MiB | transducer decoder |
+| `models/x-asr/joiner.int8.onnx` | 2.5 MiB | transducer joiner |
+| `models/x-asr/tokens.txt` | 58 KiB | token 词表（含标点） |
 
 `models/` 不在版本控制里，需要自行下载：
 
-- 识别模型：https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
-  （`sherpa-onnx-streaming-paraformer-bilingual-zh-en.tar.bz2`）
-- 标点模型：https://github.com/k2-fsa/sherpa-onnx/releases/tag/punctuation-models
-  （`sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12-int8.tar.bz2`）
+```bash
+curl -L -o x-asr.tar.bz2 \
+  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-480ms-streaming-zipformer-transducer-zh-en-punct-int8-2026-06-05.tar.bz2
+mkdir -p models/x-asr
+tar -xjf x-asr.tar.bz2 -C models/x-asr --strip-components=1
+```
+
+解压后目录里还有 `test_wavs/`、`test_onnx.py` 等文件，程序不读取，可删。
 
 项目目录按 `--project` → 当前目录 → `../` → `$XDG_DATA_HOME/paraformer-caption`
 （`~/.local/share/paraformer-caption`）的顺序确定。缺模型时窗口下方浮出带下载链接的
-提示条（终端启动时同样打到 stderr），并把 `models/`、`models/punct/` 建好，把手里的
-文件按上表放进去后重启即可：识别包里的 `encoder.onnx` / `decoder.onnx` /
-`tokens.txt` 直接放到 `models/`，标点包里的 `model.int8.onnx` 放到 `models/punct/`。
-`.opt` 只是启动优化，没有也能跑。
+提示条（终端启动时同样打到 stderr），并把 `models/x-asr/` 建好，把手里的四个文件放进去
+后重启即可。
 
 ### 更新 / 更换模型
 
-模型是纯数据，换版本就是换文件，但有三件事必须一起做：
+模型是纯数据，换版本就是换文件：
 
-1. 覆盖 `models/` 里的 `encoder.onnx`、`decoder.onnx`、`tokens.txt`；标点换
-   `models/punct/model.int8.onnx`。
-2. **删掉旧的 `models/*.opt.onnx`**。预优化图是按旧权重和本机 CPU 烘出来的，留着会被
-   优先加载；不放心的直接 `rm models/*.opt.onnx`。
-3. 想保住启动速度就在新权重上重新生成（换 CPU 也要重跑）：
+1. 覆盖 `models/x-asr/` 里的 `encoder.int8.onnx`、`decoder.onnx`、
+   `joiner.int8.onnx`、`tokens.txt`。
+2. 重启进程。程序只在启动时读一次权重，`停止`/`开始` 不会重新加载。
 
-   ```bash
-   uv run --with onnxruntime python scripts/make_optimized_models.py
-   ```
-
-程序只在启动时读一次权重，`停止`/`开始` 不会重新加载——换完文件必须重启进程。改动哪份
-`models/` 取决于项目路径的解析顺序，`-p DIR` 最不容易搞错。
-
-换模型**架构**（比如 Zipformer）不能只换文件：`qt/asr_engine.cpp` 里
-`cfg.model_config.paraformer.*` 和 `cfg.decoding_method` 要跟着改；标点路径固定是
-`models/punct/model.int8.onnx`。
+换模型**架构**（例如换成非 zipformer2 transducer）不能只换文件：
+`qt/asr_engine.cpp` 里的 `model_config.transducer.*` 和 `model_config.model_type`
+要跟着改。
 
 ## 性能与模型特点
 
-CPU（2 线程）10.1 s 音频解码 0.73 s，RTF 0.073（约 14 倍实时）；4 线程只快 30%，
-却因 ORT 线程池自旋吃到 ~6 核。
+CPU（2 线程）10.1 s 音频解码 0.61 s，RTF 0.061（约 16 倍实时）；5 条样本
+RTF 0.059–0.069。480 ms 分块，2 线程已足够；4 线程只快一点，却会吃到更多核。
 
-模型没有 Conv2d 前端，也没有 encoder cache；50 层 SANM 在固定 18 帧窗口上整段重算。
-英文不是强项（`data/jfk.wav` 里 `my fellow` 会识别成 `h my god`），英文占比高时
-应换 Zipformer bilingual。
-
-### 模型对比（4 条样本，2 线程）
-
-| 模型 | 加载 | RTF | 表现 |
-|---|---|---|---|
-| Paraformer-opt（当前） | 2.1 s | 0.085–0.094 | 中英混说、数字更稳（`零八二`、`monday`） |
-| Zipformer bilingual int8 | 0.8 s | 0.048–0.049 | 快约 2×，但数字/英文大小写与空格更差 |
-| Zipformer bilingual beam4 | 0.8 s | 0.058–0.069 | 出现重复字（`昨天天`、`ALWAYS ALWAYS`） |
-
-结论：保留 Paraformer。Zipformer 只作为备选，模型放在 `models/zipformer/`（未入库，可删）。
+与旧 streaming Paraformer 相比：体积 897 → 161 MiB，加载 2.8 → 1.5 s，RTF 相当或更低；
+英文、大小写、标点明显更好，中文整体相近但并非每个词都更准。模型仍是中文同音字会错的
+上限（例如「频繁/平凡」「现在时/现代时」），这是识别模型本身的取舍，不是采样或线程问题。
 
 ## 归档
 
@@ -175,5 +151,6 @@ CPU（2 线程）10.1 s 音频解码 0.73 s，RTF 0.073（约 14 倍实时）；
   窗口扫描、权重与容器脚本）。结论：NPU1 600 ms 窗口 RTF≈1.5，不实时，仅作参考。
 - [`archive/python/`](archive/python/README.md) — 旧 Python 命令行实现
   （`live.py` / `ref_sherpa.py` / `stream_ref.py` / `np_ref.py`）与 CPU RTF 基准。
+  后端已切到 X-ASR，仓库不再保留 Paraformer 权重，这些脚本仅作代码参考。
 
 Python 工具链归在 `archive/python/`（`uv sync --project archive/python`）；仓库根是纯 CMake 工程，C++ 构建不需要 Python 或 uv。
